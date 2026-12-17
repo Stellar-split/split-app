@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "test": "jest",
-    "test:preferences-export": "jest src/__tests__/preferencesExport.test.tsx"
+    "test:preferences-export": "jest src/__tests__/preferencesExport.test.tsx",
+    "test:reporting-dashboard": "jest src/__tests__/reportingDashboard.test.tsx"
   },
   "dependencies": {},
   "devDependencies": {
