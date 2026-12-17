@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useRegisterShortcuts, useShortcutRegistry } from "@/context/ShortcutRegistry";
+
+const STORAGE_KEY = "keyboard-shortcuts:custom";
 
 /**
  * useKeyboardShortcuts
