@@ -8,6 +8,9 @@ export class InvoiceDetailPage {
   readonly fundingProgress: Locator;
   readonly recipientList: Locator;
   readonly paymentList: Locator;
+  readonly paymentStatus: Locator;
+  readonly paymentTimeline: Locator;
+  readonly paymentNotifications: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -17,6 +20,9 @@ export class InvoiceDetailPage {
     this.fundingProgress = page.locator('[role="progressbar"]');
     this.recipientList = page.locator('ul[aria-label="Recipient list"]');
     this.paymentList = page.locator('ul[aria-label="Payment list"]');
+    this.paymentStatus = page.locator('[aria-label*="Payment status:"]');
+    this.paymentTimeline = page.locator('[aria-label="Payment timeline"]');
+    this.paymentNotifications = page.locator('[aria-label="Payment notifications"]');
   }
 
   async goto(id: string) {
@@ -25,5 +31,17 @@ export class InvoiceDetailPage {
 
   async clickPay() {
     await this.payButton.click();
+  }
+
+  async getPaymentStatus(): Promise<string> {
+    return (await this.paymentStatus.textContent()) ?? '';
+  }
+
+  async getTimelineEntries(): Promise<string[]> {
+    return this.paymentTimeline.locator('li').allTextContents();
+  }
+
+  async getPaymentNotifications(): Promise<string[]> {
+    return this.paymentNotifications.locator('li').allTextContents();
   }
 }
