@@ -31,3 +31,33 @@ export interface PaymentConfirmationState {
   preview: PaymentPreview | null;
   error?: string;
 }
+
+export type PaymentMethodType =
+  | "card"
+  | "bank"
+  | "wallet"
+  | "cash";
+
+export interface PaymentMethod {
+  /** Unique identifier for the payment method */
+  id: string;
+  /** Category of the payment method */
+  type: PaymentMethodType;
+  /** Human-readable label, e.g. "Visa •••• 4242" */
+  label: string;
+  /** Optional summary/details, e.g. last four digits or account ending */
+  details?: string;
+  /** Whether this method can currently be used */
+  available: boolean;
+  /** Whether this method is the default selection */
+  isDefault?: boolean;
+}
+
+export interface PaymentMethodSelectionState {
+  /** All available payment methods */
+  methods: PaymentMethod[];
+  /** Currently selected method id, if any */
+  selectedId: string | null;
+  /** Validation error message, if selection is invalid */
+  error?: string;
+}
