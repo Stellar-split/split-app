@@ -1,77 +1,33 @@
-export type PaymentMethodType =
-  | 'card'
-  | 'bank_transfer'
-  | 'wallet'
-  | 'cash'
-  | 'crypto';
-
-export interface PaymentMethod {
-  id: string;
-  type: PaymentMethodType;
+export interface PaymentFee {
+  /** Human-readable label for the fee, e.g. "Processing fee" */
   label: string;
-  currency: string;
-  /** Fee rate applied to payments made with this method (e.g. 0.029 = 2.9%). */
-  feeRate: number;
-  /** Flat fee per transaction for this method, in minor units. */
-  flatFee: number;
-}
-
-export interface Payment {
-  id: string;
-  methodId: string;
+  /** Fee amount in the smallest currency unit (e.g. cents) */
   amount: number;
+}
+
+export interface PaymentPreview {
+  /** Amount being paid, in the smallest currency unit (e.g. cents) */
+  amount: number;
+  /** ISO 4217 currency code, e.g. "USD" */
   currency: string;
-  status: 'pending' | 'completed' | 'failed' | 'refunded';
-  createdAt: string;
+  /** Applicable fees applied to this payment */
+  fees: PaymentFee[];
+  /** Total amount including fees, in the smallest currency unit */
+  total: number;
+  /** Optional recipient/merchant display name */
+  recipient?: string;
+  /** Optional payment method summary, e.g. "Visa •••• 4242" */
+  method?: string;
 }
 
-/** Aggregated totals for a single payment method. */
-export interface MethodAggregate {
-  methodId: string;
-  type: PaymentMethodType;
-  currency: string;
-  paymentCount: number;
-  grossAmount: number;
-  totalFees: number;
-  netAmount: number;
-}
+export type PaymentConfirmationStatus =
+  | "idle"
+  | "confirming"
+  | "confirmed"
+  | "failed";
 
-/** Consolidated balance across all methods for a currency. */
-export interface BalanceAggregate {
-  currency: string;
-  grossAmount: number;
-  totalFees: number;
-  netAmount: number;
-  paymentCount: number;
-}
-
-/** Fee optimization suggestion for routing payments to cheaper methods. */
-export interface FeeOptimization {
-  methodId: string;
-  currentFeeRate: number;
-  suggestedFeeRate: number;
-  estimatedSavings: number;
-}
-
-/** Consolidated report combining per-method and per-currency aggregation. */
-export interface PaymentAggregationReport {
-  generatedAt: string;
-  methods: MethodAggregate[];
-  balances: BalanceAggregate[];
-  optimizations: FeeOptimization[];
-  analytics: PaymentAggregationAnalytics;
-}
-
-/** Analytics derived from the aggregation. */
-export interface PaymentAggregationAnalytics {
-  totalPayments: number;
-  totalGross: number;
-  totalFees: number;
-  totalNet: number;
-  /** Effective fee rate across all aggregated payments. */
-  effectiveFeeRate: number;
-  /** Method id with the highest gross volume. */
-  topMethodId: string | null;
-  /** Method id with the lowest effective fee rate. */
-  cheapestMethodId: string | null;
+export interface PaymentConfirmationState {
+  status: PaymentConfirmationStatus;
+  preview: PaymentPreview | null;
+  error?: string;
 }
