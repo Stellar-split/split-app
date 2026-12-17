@@ -1,28 +1,51 @@
-# Analytics benchmarking
+# Analytics & Benchmarking
 
-The analytics page includes local comparison rankings for invoice completion
-rate and USDC raised per invoice. The initial percentile curves are explicitly
-identified as an illustrative B2B reference model; they are not audited
-industry distributions or live competitor telemetry. Replace the curves in
-`src/lib/benchmarking.ts` only when a documented, comparable benchmark dataset
-and its methodology are available.
+This document describes the revenue analytics capabilities tracked by the
+analytics module, covering revenue tracking, trend analysis, forecasting, and
+period-over-period comparison.
 
-## Published industry context
+## Revenue Tracking
 
-The panel links to a May 11, 2017 U.S. EXIM Bank article summarizing a 2016
-MarketInvoice study of more than 300,000 invoices across over 80 countries. The
-summary reports that 60% of invoices were paid late, average lateness was six
-days, and the SME average was 4.3 days. These figures are shown as historical
-context only: the app does not currently record whether payment arrived before
-or after the invoice due date, so they are not used to rank current accounts.
+Revenue events are recorded as they occur and aggregated into daily, weekly,
+and monthly buckets. Each record captures the amount, currency, timestamp, and
+source so totals remain accurate across reporting windows.
 
-Source: [U.S. EXIM Bank, Key Facts & Figures on Late Invoice Payments](https://grow.exim.gov/blog/key-facts-and-figures-on-late-invoice-payments).
+- Amounts are stored in minor units to avoid floating-point drift.
+- Records are attributed to the period in which they occurred.
+- Aggregations are recomputed from source records to keep totals consistent.
 
-## Privacy and report behavior
+## Trend Analysis
 
-Benchmark calculations run in the browser from aggregate values already
-available to the analytics page. Reports are hidden until there are at least
-five invoices. Downloads contain only a timestamp, aggregate sample count, and
-rounded aggregate metrics; invoice IDs, wallet addresses, and payer addresses
-are never included or transmitted. This minimum sample size reduces small
-sample disclosure risk but is not a formal anonymity guarantee.
+Trend analysis surfaces revenue movement over time so changes are visible at a
+glance. It computes period-over-period deltas and a moving average to smooth
+short-term noise.
+
+- Direction (up/down/flat) is derived from the delta between periods.
+- Moving averages highlight the underlying trajectory.
+- Trends are exposed per bucket (daily, weekly, monthly).
+
+## Forecasting
+
+Forecasting projects future revenue from historical data using a simple,
+reliable model (linear regression over recent periods).
+
+- Requires a minimum number of historical periods before producing output.
+- Returns a projected value per future period with a confidence indicator.
+- Falls back gracefully when data is insufficient.
+
+## Comparison
+
+Comparison supports evaluating revenue across two periods (e.g. this month vs.
+last month). It reports absolute and percentage change along with the direction
+of the change.
+
+- Handles zero and missing baselines without division errors.
+- Reports both absolute delta and percentage change.
+
+## Testing
+
+Revenue analytics behavior is covered by:
+
+```
+npm test -- src/__tests__/revenueAnalytics.test.tsx
+```
