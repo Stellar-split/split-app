@@ -205,24 +205,24 @@ export async function checkRpcNetwork(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getNetwork" }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) return { ok: false, error: `RPC responded with HTTP ${res.status}` };
-    const body = await res.json();
-    const passphrase: unknown = body?.result?.passphrase;
-    if (typeof passphrase !== "string") return { ok: false, error: "RPC did not report a network passphrase" };
-    if (passphrase !== expectedPassphrase.trim()) {
-      return { ok: false, error: `RPC is on a different network: "${passphrase}"` };
+    if (!res.ok) {
+      return { ok: false, error: `RPC responded with HTTP ${res.status}` };
+    }
+    const json = (await res.json()) as { result?: { passphrase?: string }; error?: { message?: string } };
+    if (json.error) {
+      return { ok: false, error: json.error.message ?? "RPC returned an error" };
+    }
+    const passphrase = json.result?.passphrase;
+    if (!passphrase) {
+      return { ok: false, error: "RPC did not report a network passphrase" };
+    }
+    if (passphrase !== expectedPassphrase) {
+      return { ok: false, error: "RPC network passphrase does not match" };
     }
     return { ok: true };
-  } catch (e) {
-    return { ok: false, error: `Could not reach RPC: ${e instanceof Error ? e.message : String(e)}` };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Failed to reach RPC endpoint" };
   }
-}
-
-/** Human-readable name for a passphrase, used when comparing with the wallet's network. */
-export function describePassphrase(passphrase: string): string {
-  if (passphrase === MAINNET_PASSPHRASE) return "Mainnet";
-  if (passphrase === TESTNET_PASSPHRASE) return "Testnet";
-  return "a custom network";
 }
