@@ -23,6 +23,51 @@ export interface BenchmarkReport {
   metrics: BenchmarkMetric[];
 }
 
+export interface ComparisonEntry {
+  id: string;
+  label: string;
+  input: BenchmarkInput;
+}
+
+export interface ComparisonMetricRow {
+  key: BenchmarkMetric["key"];
+  label: string;
+  unit: BenchmarkMetric["unit"];
+  direction: BenchmarkMetric["direction"];
+  benchmarkMedian: number;
+  values: Array<{
+    id: string;
+    label: string;
+    value: number;
+    percentile: number;
+    deltaFromMedian: number;
+  }>;
+  leaderId: string | null;
+}
+
+export interface ComparisonResult {
+  generatedAt: string;
+  referenceModel: string;
+  entries: Array<{
+    id: string;
+    label: string;
+    report: BenchmarkReport;
+  }>;
+  rows: ComparisonMetricRow[];
+}
+
+export interface BenchmarkVisualization {
+  metricKey: BenchmarkMetric["key"];
+  label: string;
+  unit: BenchmarkMetric["unit"];
+  value: number;
+  benchmarkMedian: number;
+  percentile: number;
+  barPercent: number;
+  medianPercent: number;
+  percentilePercent: number;
+}
+
 export const INDUSTRY_PAYMENT_REFERENCE = {
   lateInvoicePercent: 60,
   averageDaysLate: 6,
@@ -133,4 +178,72 @@ export function anonymizeBenchmarkReport(report: BenchmarkReport): BenchmarkRepo
       direction: metric.direction,
     })),
   };
+}
+
+export function compareBenchmarks(
+  entries: ComparisonEntry[],
+  generatedAt = new Date(),
+): ComparisonResult | null {
+  if (entries.length < 2) return null;
+
+  const reports: ComparisonResult["entries"] = [];
+  for (const entry of entries) {
+    const report = buildBenchmarkReport(entry.input, generatedAt);
+    if (!report) return null;
+    reports.push({ id: entry.id, label: entry.label, report });
+  }
+
+  const metricKeys = reports[0].report.metrics.map((metric) => metric.key);
+  const rows: ComparisonMetricRow[] = metricKeys.map((key) => {
+    const firstMetric = reports[0].report.metrics.find((metric) => metric.key === key)!;
+    const values = reports.map(({ id, label, report }) => {
+      const metric = report.metrics.find((item) => item.key === key)!;
+      return {
+        id,
+        label,
+        value: metric.value,
+        percentile: metric.percentile,
+        deltaFromMedian: metric.value - metric.benchmarkMedian,
+      };
+    });
+
+    let leaderId: string | null = null;
+    if (firstMetric.direction === "higher") {
+      leaderId = values.reduce((best, current) => (current.value > best.value ? current : best)).id;
+    }
+
+    return {
+      key,
+      label: firstMetric.label,
+      unit: firstMetric.unit,
+      direction: firstMetric.direction,
+      benchmarkMedian: firstMetric.benchmarkMedian,
+      values,
+      leaderId,
+    };
+  });
+
+  return {
+    generatedAt: generatedAt.toISOString(),
+    referenceModel: REFERENCE_MODEL,
+    entries: reports,
+    rows,
+  };
+}
+
+export function buildBenchmarkVisualization(report: BenchmarkReport): BenchmarkVisualization[] {
+  return report.metrics.map((metric) => {
+    const scaleMax = Math.max(metric.value, metric.benchmarkMedian, 1);
+    return {
+      metricKey: metric.key,
+      label: metric.label,
+      unit: metric.unit,
+      value: metric.value,
+      benchmarkMedian: metric.benchmarkMedian,
+      percentile: metric.percentile,
+      barPercent: Math.min(100, (metric.value / scaleMax) * 100),
+      medianPercent: Math.min(100, (metric.benchmarkMedian / scaleMax) * 100),
+      percentilePercent: Math.max(0, Math.min(100, metric.percentile)),
+    };
+  });
 }

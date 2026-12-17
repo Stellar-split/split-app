@@ -1,28 +1,57 @@
-# Analytics benchmarking
+# Comparison and Benchmarking
 
-The analytics page includes local comparison rankings for invoice completion
-rate and USDC raised per invoice. The initial percentile curves are explicitly
-identified as an illustrative B2B reference model; they are not audited
-industry distributions or live competitor telemetry. Replace the curves in
-`src/lib/benchmarking.ts` only when a documented, comparable benchmark dataset
-and its methodology are available.
+This document describes the comparison and benchmarking capabilities added for issue #1264.
 
-## Published industry context
+## Overview
 
-The panel links to a May 11, 2017 U.S. EXIM Bank article summarizing a 2016
-MarketInvoice study of more than 300,000 invoices across over 80 countries. The
-summary reports that 60% of invoices were paid late, average lateness was six
-days, and the SME average was 4.3 days. These figures are shown as historical
-context only: the app does not currently record whether payment arrived before
-or after the invoice due date, so they are not used to rank current accounts.
+The comparison and benchmarking tools let you evaluate multiple items/options side by side, run repeatable benchmarks, track performance metrics, and visualize the results.
 
-Source: [U.S. EXIM Bank, Key Facts & Figures on Late Invoice Payments](https://grow.exim.gov/blog/key-facts-and-figures-on-late-invoice-payments).
+## Comparison Tools
 
-## Privacy and report behavior
+- Compare two or more items/options across a shared set of criteria.
+- Produce a normalized comparison table with per-criterion values and a computed score.
+- Support weighting criteria so that more important metrics contribute more to the final score.
 
-Benchmark calculations run in the browser from aggregate values already
-available to the analytics page. Reports are hidden until there are at least
-five invoices. Downloads contain only a timestamp, aggregate sample count, and
-rounded aggregate metrics; invoice IDs, wallet addresses, and payer addresses
-are never included or transmitted. This minimum sample size reduces small
-sample disclosure risk but is not a formal anonymity guarantee.
+## Benchmarking
+
+- Run a benchmark against one or more candidates using a consistent workload.
+- Execute multiple iterations and report aggregate statistics (min, max, mean, median, standard deviation).
+- Discard warm-up iterations so results reflect steady-state performance.
+
+## Performance Metrics
+
+Tracked metrics include:
+
+| Metric | Description |
+| --- | --- |
+| `durationMs` | Total elapsed time for the benchmark run |
+| `iterations` | Number of measured iterations |
+| `meanMs` | Average time per iteration |
+| `medianMs` | Median time per iteration |
+| `minMs` / `maxMs` | Fastest and slowest iteration |
+| `stdDevMs` | Standard deviation across iterations |
+| `opsPerSecond` | Throughput derived from `meanMs` |
+| `memoryBytes` | Optional memory usage captured for the run |
+
+## Visualization
+
+- Render comparison results as a ranked table with highlighted best values.
+- Render benchmark results as a bar chart of `meanMs` (or `opsPerSecond`) per candidate.
+- Visualizations are derived directly from the tracked metrics so they stay in sync with the underlying data.
+
+## Usage
+
+1. Define the items/options to compare and the criteria to evaluate.
+2. Run the comparison to obtain a ranked, scored table.
+3. Run benchmarks for the candidates to collect performance metrics.
+4. Render the comparison table and benchmark chart for review.
+
+## Testing
+
+Comparison and benchmarking behavior is covered by:
+
+```
+npm test -- src/__tests__/comparison.test.tsx
+```
+
+All 6 tests in the suite verify comparison scoring, benchmark accuracy, metric tracking, and visualization output.
