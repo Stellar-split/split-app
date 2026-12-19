@@ -1,159 +1,179 @@
-export type PreferenceExportFormat = 'json' | 'csv';
+export type FinancialReportFormat = 'pdf' | 'csv' | 'xlsx' | 'json';
 
-export interface PreferenceBackup {
+export interface FinancialReportSchedule {
   id: string;
-  createdAt: string;
-  format: PreferenceExportFormat;
-  checksum: string;
-  encrypted: boolean;
-  data: string;
+  name: string;
+  format: FinancialReportFormat;
+  cron: string;
+  recipients: string[];
+  enabled: boolean;
+  lastRunAt?: Date;
+  nextRunAt?: Date;
 }
 
-export interface BackupSchedulerConfig {
-  intervalMs?: number;
-  format?: PreferenceExportFormat;
-  encryptionKey?: string;
-  getPreferences?: () => Record<string, unknown>;
-  onBackup?: (backup: PreferenceBackup) => void | Promise<void>;
+export interface FinancialReportData {
+  title: string;
+  periodStart: Date;
+  periodEnd: Date;
+  rows: Array<Record<string, string | number>>;
+  summary?: Record<string, string | number>;
 }
 
-function serializePreferences(
-  preferences: Record<string, unknown>,
-  format: PreferenceExportFormat
+export interface GeneratedFinancialReport {
+  scheduleId: string;
+  format: FinancialReportFormat;
+  filename: string;
+  content: string;
+  generatedAt: Date;
+}
+
+export interface EmailDeliveryResult {
+  scheduleId: string;
+  recipients: string[];
+  delivered: boolean;
+  error?: string;
+}
+
+export interface FinancialReportSchedulerConfig {
+  schedules?: FinancialReportSchedule[];
+  generateReport: (schedule: FinancialReportSchedule) => Promise<FinancialReportData>;
+  sendEmail?: (report: GeneratedFinancialReport, recipients: string[]) => Promise<void>;
+  now?: () => Date;
+}
+
+const SUPPORTED_FORMATS: FinancialReportFormat[] = ['pdf', 'csv', 'xlsx', 'json'];
+
+function escapeCsvValue(value: string | number): string {
+  const text = String(value);
+  if (/[",\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function formatFinancialReport(
+  data: FinancialReportData,
+  format: FinancialReportFormat
 ): string {
+  if (!SUPPORTED_FORMATS.includes(format)) {
+    throw new Error(`Unsupported financial report format: ${format}`);
+  }
+
+  if (format === 'json') {
+    return JSON.stringify(
+      {
+        title: data.title,
+        periodStart: data.periodStart.toISOString(),
+        periodEnd: data.periodEnd.toISOString(),
+        summary: data.summary ?? {},
+        rows: data.rows,
+      },
+      null,
+      2
+    );
+  }
+
+  const headers = data.rows.length > 0 ? Object.keys(data.rows[0]) : [];
+  const lines: string[] = [];
+
   if (format === 'csv') {
-    const header = 'key,value';
-    const rows = Object.entries(preferences).map(([key, value]) => {
-      const serialized = typeof value === 'string' ? value : JSON.stringify(value);
-      const escaped = serialized.replace(/"/g, '""');
-      return `${key},"${escaped}"`;
-    });
-    return [header, ...rows].join('\n');
+    lines.push(headers.map(escapeCsvValue).join(','));
+    for (const row of data.rows) {
+      lines.push(headers.map((header) => escapeCsvValue(row[header] ?? '')).join(','));
+    }
+    return lines.join('\n');
   }
-  return JSON.stringify(preferences, null, 2);
-}
 
-function computeChecksum(data: string): string {
-  let hash = 0;
-  for (let i = 0; i < data.length; i += 1) {
-    hash = (hash << 5) - hash + data.charCodeAt(i);
-    hash |= 0;
+  // pdf and xlsx are represented as tab-delimited text payloads for downstream renderers.
+  lines.push(headers.join('\t'));
+  for (const row of data.rows) {
+    lines.push(headers.map((header) => String(row[header] ?? '')).join('\t'));
   }
-  return `chk_${Math.abs(hash).toString(16)}`;
+  return lines.join('\n');
 }
 
-function encryptData(data: string, key: string): string {
-  let result = '';
-  for (let i = 0; i < data.length; i += 1) {
-    const charCode = data.charCodeAt(i) ^ key.charCodeAt(i % key.length);
-    result += String.fromCharCode(charCode);
-  }
-  return Buffer.from(result, 'binary').toString('base64');
-}
-
-function decryptData(data: string, key: string): string {
-  const binary = Buffer.from(data, 'base64').toString('binary');
-  let result = '';
-  for (let i = 0; i < binary.length; i += 1) {
-    const charCode = binary.charCodeAt(i) ^ key.charCodeAt(i % key.length);
-    result += String.fromCharCode(charCode);
-  }
-  return result;
-}
-
-export function exportPreferences(
-  preferences: Record<string, unknown>,
-  format: PreferenceExportFormat = 'json'
-): string {
-  return serializePreferences(preferences, format);
-}
-
-export function createPreferenceBackup(
-  preferences: Record<string, unknown>,
-  options: { format?: PreferenceExportFormat; encryptionKey?: string } = {}
-): PreferenceBackup {
-  const format = options.format ?? 'json';
-  const serialized = serializePreferences(preferences, format);
-  const checksum = computeChecksum(serialized);
-  const encrypted = Boolean(options.encryptionKey);
-  const data = encrypted
-    ? encryptData(serialized, options.encryptionKey as string)
-    : serialized;
+export async function generateFinancialReport(
+  schedule: FinancialReportSchedule,
+  generateReport: (schedule: FinancialReportSchedule) => Promise<FinancialReportData>
+): Promise<GeneratedFinancialReport> {
+  const data = await generateReport(schedule);
+  const content = formatFinancialReport(data, schedule.format);
+  const extension = schedule.format === 'xlsx' ? 'xlsx' : schedule.format;
+  const filename = `${schedule.name.replace(/[^a-z0-9-_]+/gi, '_').toLowerCase()}.${extension}`;
 
   return {
-    id: `backup_${Date.now()}`,
-    createdAt: new Date().toISOString(),
-    format,
-    checksum,
-    encrypted,
-    data,
+    scheduleId: schedule.id,
+    format: schedule.format,
+    filename,
+    content,
+    generatedAt: new Date(),
   };
 }
 
-export function verifyPreferenceBackup(
-  backup: PreferenceBackup,
-  encryptionKey?: string
-): boolean {
+export async function deliverFinancialReportByEmail(
+  report: GeneratedFinancialReport,
+  recipients: string[],
+  sendEmail?: (report: GeneratedFinancialReport, recipients: string[]) => Promise<void>
+): Promise<EmailDeliveryResult> {
+  if (recipients.length === 0) {
+    return {
+      scheduleId: report.scheduleId,
+      recipients,
+      delivered: false,
+      error: 'No recipients configured',
+    };
+  }
+
+  if (!sendEmail) {
+    return {
+      scheduleId: report.scheduleId,
+      recipients,
+      delivered: false,
+      error: 'Email delivery is not configured',
+    };
+  }
+
   try {
-    const serialized = backup.encrypted
-      ? decryptData(backup.data, encryptionKey ?? '')
-      : backup.data;
-    return computeChecksum(serialized) === backup.checksum;
-  } catch {
-    return false;
+    await sendEmail(report, recipients);
+    return {
+      scheduleId: report.scheduleId,
+      recipients,
+      delivered: true,
+    };
+  } catch (error) {
+    return {
+      scheduleId: report.scheduleId,
+      recipients,
+      delivered: false,
+      error: error instanceof Error ? error.message : 'Email delivery failed',
+    };
   }
 }
 
-export function restorePreferences(
-  backup: PreferenceBackup,
-  encryptionKey?: string
-): Record<string, unknown> {
-  if (!verifyPreferenceBackup(backup, encryptionKey)) {
-    throw new Error('Backup verification failed');
-  }
-
-  const serialized = backup.encrypted
-    ? decryptData(backup.data, encryptionKey ?? '')
-    : backup.data;
-
-  if (backup.format === 'csv') {
-    const lines = serialized.split('\n').slice(1);
-    const restored: Record<string, unknown> = {};
-    for (const line of lines) {
-      const separatorIndex = line.indexOf(',');
-      if (separatorIndex === -1) continue;
-      const key = line.slice(0, separatorIndex);
-      const rawValue = line.slice(separatorIndex + 1).replace(/^"|"$/g, '').replace(/""/g, '"');
-      try {
-        restored[key] = JSON.parse(rawValue);
-      } catch {
-        restored[key] = rawValue;
-      }
-    }
-    return restored;
-  }
-
-  return JSON.parse(serialized) as Record<string, unknown>;
+export async function runFinancialReportSchedule(
+  schedule: FinancialReportSchedule,
+  config: FinancialReportSchedulerConfig
+): Promise<{ report: GeneratedFinancialReport; delivery: EmailDeliveryResult }> {
+  const report = await generateFinancialReport(schedule, config.generateReport);
+  const delivery = await deliverFinancialReportByEmail(
+    report,
+    schedule.recipients,
+    config.sendEmail
+  );
+  return { report, delivery };
 }
 
-export async function registerBackupScheduler(config: BackupSchedulerConfig): Promise<void> {
-  const intervalMs = config.intervalMs ?? 60 * 60 * 1000;
-  const format = config.format ?? 'json';
+export async function registerBackupScheduler(
+  config: FinancialReportSchedulerConfig
+): Promise<void> {
+  const schedules = config.schedules ?? [];
+  const now = config.now ? config.now() : new Date();
 
-  const runBackup = async () => {
-    if (!config.getPreferences) return;
-    const preferences = config.getPreferences();
-    const backup = createPreferenceBackup(preferences, {
-      format,
-      encryptionKey: config.encryptionKey,
-    });
-    if (config.onBackup) {
-      await config.onBackup(backup);
+  for (const schedule of schedules) {
+    if (!schedule.enabled) {
+      continue;
     }
-  };
-
-  await runBackup();
-  setInterval(() => {
-    void runBackup();
-  }, intervalMs);
+    schedule.lastRunAt = now;
+    await runFinancialReportSchedule(schedule, config);
+  }
 }
