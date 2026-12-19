@@ -13,6 +13,9 @@ export class CreateInvoicePage {
   readonly addRecipientButton: Locator;
   readonly tokenInput: Locator;
   readonly deadlineDaysInput: Locator;
+  readonly previewSection: Locator;
+  readonly previewTotal: Locator;
+  readonly validationError: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -27,6 +30,9 @@ export class CreateInvoicePage {
     this.addRecipientButton = page.locator('button:has-text("+ Add Recipient")');
     this.tokenInput = page.locator('input[placeholder*="C"]');
     this.deadlineDaysInput = page.locator('input[type="number"]').first();
+    this.previewSection = page.getByTestId('invoice-preview');
+    this.previewTotal = page.getByTestId('invoice-preview-total');
+    this.validationError = page.locator('[role="alert"]');
   }
 
   async goto() {
@@ -43,6 +49,14 @@ export class CreateInvoicePage {
 
   async fillTotalAmount(amount: string) {
     await this.totalAmountInput.fill(amount);
+  }
+
+  async fillToken(token: string) {
+    await this.tokenInput.fill(token);
+  }
+
+  async fillDeadlineDays(days: string) {
+    await this.deadlineDaysInput.fill(days);
   }
 
   async clickNext() {
@@ -63,5 +77,13 @@ export class CreateInvoicePage {
 
   async addRecipient() {
     await this.addRecipientButton.click();
+  }
+
+  async getPreviewTotal(): Promise<string> {
+    return (await this.previewTotal.textContent()) ?? '';
+  }
+
+  async getValidationError(): Promise<string> {
+    return (await this.validationError.textContent()) ?? '';
   }
 }

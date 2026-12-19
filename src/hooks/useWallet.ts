@@ -256,16 +256,18 @@ export function useWallet() {
     try {
       const statusResult = await getLedgerStatus();
       setState((prev) => ({ ...prev, ledgerStatus: statusResult.status }));
-      return statusResult.status;
     } catch {
       setState((prev) => ({ ...prev, ledgerStatus: "error" }));
-      return "error" as LedgerStatus;
     }
   }, []);
 
   const disconnect = useCallback(async () => {
     if (state.walletType === "walletconnect") {
-      await disconnectWalletConnect();
+      try {
+        await disconnectWalletConnect();
+      } catch {
+        // ignore disconnect errors — local state is cleared regardless
+      }
     }
     writeCache(null);
     setState((prev) => ({
@@ -273,23 +275,18 @@ export function useWallet() {
       address: null,
       walletType: null,
       error: null,
-      ledgerStatus: prev.walletType === "ledger" ? "disconnected" : prev.ledgerStatus,
+      ledgerStatus: "disconnected",
     }));
   }, [state.walletType]);
 
+  const isConnected = state.address !== null && state.walletType !== null;
+
   return {
-    address: state.address,
-    walletType: state.walletType,
-    connecting: state.connecting,
-    error: state.error,
-    freighterInstalled: state.freighterInstalled,
-    ledgerStatus: state.ledgerStatus,
-    derivationPath: state.derivationPath,
-    setDerivationPath,
-    refreshLedgerStatus,
+    ...state,
+    isConnected,
     connect,
     disconnect,
+    setDerivationPath,
+    refreshLedgerStatus,
   };
 }
-
-export type UseWalletReturn = ReturnType<typeof useWallet>;

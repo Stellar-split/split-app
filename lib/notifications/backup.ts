@@ -1,150 +1,149 @@
-export type NotificationType = 'info' | 'success' | 'warning' | 'error';
+export type FinancialReportFormat = 'pdf' | 'csv' | 'json' | 'xlsx';
 
-export interface Notification {
+export interface FinancialReportSchedule {
   id: string;
-  type: NotificationType;
-  title: string;
-  message?: string;
-  createdAt: number;
-  autoDismissMs?: number;
-  dismissible: boolean;
+  reportType: string;
+  format: FinancialReportFormat;
+  cron: string;
+  recipients: string[];
+  enabled: boolean;
+  lastRunAt?: string;
+  nextRunAt?: string;
 }
 
-export interface NotificationOptions {
-  type?: NotificationType;
-  title: string;
-  message?: string;
-  autoDismissMs?: number;
-  dismissible?: boolean;
+export interface FinancialReport {
+  id: string;
+  reportType: string;
+  format: FinancialReportFormat;
+  generatedAt: string;
+  periodStart: string;
+  periodEnd: string;
+  content: string | Uint8Array;
+  filename: string;
 }
 
-type Listener = (notifications: Notification[]) => void;
+export interface EmailDeliveryResult {
+  reportId: string;
+  recipients: string[];
+  delivered: boolean;
+  messageId?: string;
+  error?: string;
+}
 
-const MAX_QUEUE_SIZE = 50;
-const DEFAULT_AUTO_DISMISS_MS = 5000;
+export interface FinancialReportGenerator {
+  generate(params: {
+    reportType: string;
+    format: FinancialReportFormat;
+    periodStart: string;
+    periodEnd: string;
+  }): Promise<FinancialReport>;
+}
 
-class NotificationQueue {
-  private queue: Notification[] = [];
-  private listeners = new Set<Listener>();
-  private timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private counter = 0;
+export interface EmailSender {
+  send(params: {
+    to: string[];
+    subject: string;
+    body: string;
+    attachments: Array<{ filename: string; content: string | Uint8Array }>;
+  }): Promise<{ messageId: string }>;
+}
 
-  private emit(): void {
-    const snapshot = [...this.queue];
-    this.listeners.forEach((listener) => listener(snapshot));
-  }
+export interface ReportScheduler {
+  schedule(schedule: FinancialReportSchedule): Promise<FinancialReportSchedule>;
+  cancel(scheduleId: string): Promise<void>;
+  list(): Promise<FinancialReportSchedule[]>;
+}
 
-  private scheduleAutoDismiss(notification: Notification): void {
-    if (notification.autoDismissMs === undefined || notification.autoDismissMs <= 0) {
-      return;
+export const SUPPORTED_REPORT_FORMATS: FinancialReportFormat[] = ['pdf', 'csv', 'json', 'xlsx'];
+
+export function isSupportedReportFormat(format: string): format is FinancialReportFormat {
+  return (SUPPORTED_REPORT_FORMATS as string[]).includes(format);
+}
+
+export function serializeReportContent(
+  format: FinancialReportFormat,
+  data: Record<string, unknown>
+): string {
+  switch (format) {
+    case 'json':
+      return JSON.stringify(data, null, 2);
+    case 'csv': {
+      const rows = Array.isArray(data.rows) ? (data.rows as Array<Record<string, unknown>>) : [];
+      if (rows.length === 0) return '';
+      const headers = Object.keys(rows[0]);
+      const escape = (v: unknown) => {
+        const s = v == null ? '' : String(v);
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      return [
+        headers.join(','),
+        ...rows.map((r) => headers.map((h) => escape(r[h])).join(',')),
+      ].join('\n');
     }
-    const timer = setTimeout(() => {
-      this.dismiss(notification.id);
-    }, notification.autoDismissMs);
-    this.timers.set(notification.id, timer);
+    case 'pdf':
+    case 'xlsx':
+    default:
+      return JSON.stringify(data);
   }
+}
 
-  private clearTimer(id: string): void {
-    const timer = this.timers.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      this.timers.delete(id);
-    }
+export async function generateFinancialReport(
+  generator: FinancialReportGenerator,
+  params: {
+    reportType: string;
+    format: FinancialReportFormat;
+    periodStart: string;
+    periodEnd: string;
   }
+): Promise<FinancialReport> {
+  if (!isSupportedReportFormat(params.format)) {
+    throw new Error(`Unsupported report format: ${params.format}`);
+  }
+  return generator.generate(params);
+}
 
-  subscribe(listener: Listener): () => void {
-    this.listeners.add(listener);
-    listener([...this.queue]);
-    return () => {
-      this.listeners.delete(listener);
+export async function deliverReportByEmail(
+  sender: EmailSender,
+  report: FinancialReport,
+  recipients: string[]
+): Promise<EmailDeliveryResult> {
+  if (!recipients || recipients.length === 0) {
+    return { reportId: report.id, recipients: [], delivered: false, error: 'No recipients provided' };
+  }
+  try {
+    const { messageId } = await sender.send({
+      to: recipients,
+      subject: `Financial Report: ${report.reportType} (${report.periodStart} - ${report.periodEnd})`,
+      body: `Attached is the ${report.reportType} report in ${report.format.toUpperCase()} format.`,
+      attachments: [{ filename: report.filename, content: report.content }],
+    });
+    return { reportId: report.id, recipients, delivered: true, messageId };
+  } catch (err) {
+    return {
+      reportId: report.id,
+      recipients,
+      delivered: false,
+      error: err instanceof Error ? err.message : 'Email delivery failed',
     };
   }
-
-  getNotifications(): Notification[] {
-    return [...this.queue];
-  }
-
-  notify(options: NotificationOptions): Notification {
-    const notification: Notification = {
-      id: `notification-${Date.now()}-${this.counter++}`,
-      type: options.type ?? 'info',
-      title: options.title,
-      message: options.message,
-      createdAt: Date.now(),
-      autoDismissMs:
-        options.autoDismissMs !== undefined
-          ? options.autoDismissMs
-          : DEFAULT_AUTO_DISMISS_MS,
-      dismissible: options.dismissible ?? true,
-    };
-
-    this.queue.push(notification);
-
-    while (this.queue.length > MAX_QUEUE_SIZE) {
-      const removed = this.queue.shift();
-      if (removed) {
-        this.clearTimer(removed.id);
-      }
-    }
-
-    this.scheduleAutoDismiss(notification);
-    this.emit();
-    return notification;
-  }
-
-  dismiss(id: string): boolean {
-    const index = this.queue.findIndex((n) => n.id === id);
-    if (index === -1) {
-      return false;
-    }
-    const [removed] = this.queue.splice(index, 1);
-    this.clearTimer(removed.id);
-    this.emit();
-    return true;
-  }
-
-  dismissAll(): void {
-    this.queue.forEach((n) => this.clearTimer(n.id));
-    this.queue = [];
-    this.emit();
-  }
-
-  clear(): void {
-    this.dismissAll();
-  }
 }
 
-export const notificationQueue = new NotificationQueue();
-
-export function notify(options: NotificationOptions): Notification {
-  return notificationQueue.notify(options);
-}
-
-export function dismissNotification(id: string): boolean {
-  return notificationQueue.dismiss(id);
-}
-
-export function dismissAllNotifications(): void {
-  notificationQueue.dismissAll();
-}
-
-export function subscribeToNotifications(listener: Listener): () => void {
-  return notificationQueue.subscribe(listener);
-}
-
-export function getNotifications(): Notification[] {
-  return notificationQueue.getNotifications();
-}
-
-export async function notifyBackupFailure(data: any): Promise<void> {
-  const detail =
-    data && typeof data === 'object' && 'message' in data && data.message
-      ? String(data.message)
-      : undefined;
-  notify({
-    type: 'error',
-    title: 'Backup failed',
-    message: detail,
-    dismissible: true,
+export async function runScheduledReport(
+  schedule: FinancialReportSchedule,
+  generator: FinancialReportGenerator,
+  sender: EmailSender
+): Promise<{ report: FinancialReport; delivery: EmailDeliveryResult }> {
+  const now = new Date();
+  const periodEnd = now.toISOString();
+  const periodStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const report = await generateFinancialReport(generator, {
+    reportType: schedule.reportType,
+    format: schedule.format,
+    periodStart,
+    periodEnd,
   });
+  const delivery = await deliverReportByEmail(sender, report, schedule.recipients);
+  return { report, delivery };
 }
+
+export async function notifyBackupFailure(data: any): Promise<void> {}

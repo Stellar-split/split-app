@@ -106,6 +106,16 @@ export function getArbitrators(): Arbitrator[] {
   }
 }
 
+export function saveArbitrators(arbitrators: Arbitrator[]): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(REGISTRY_KEY, JSON.stringify(arbitrators));
+  } catch {
+    // Ignore quota / serialization errors.
+  }
+}
+
 export function searchArbitrators(query: string): Arbitrator[] {
   const all = getArbitrators();
   const q = query.trim().toLowerCase();
