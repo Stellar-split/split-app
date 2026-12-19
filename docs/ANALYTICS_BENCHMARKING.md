@@ -1,57 +1,51 @@
-# Comparison and Benchmarking
+# Analytics & Benchmarking
 
-This document describes the comparison and benchmarking capabilities added for issue #1264.
+This document describes the revenue analytics capabilities tracked by the
+analytics module, covering revenue tracking, trend analysis, forecasting, and
+period-over-period comparison.
 
-## Overview
+## Revenue Tracking
 
-The comparison and benchmarking tools let you evaluate multiple items/options side by side, run repeatable benchmarks, track performance metrics, and visualize the results.
+Revenue events are recorded as they occur and aggregated into daily, weekly,
+and monthly buckets. Each record captures the amount, currency, timestamp, and
+source so totals remain accurate across reporting windows.
 
-## Comparison Tools
+- Amounts are stored in minor units to avoid floating-point drift.
+- Records are attributed to the period in which they occurred.
+- Aggregations are recomputed from source records to keep totals consistent.
 
-- Compare two or more items/options across a shared set of criteria.
-- Produce a normalized comparison table with per-criterion values and a computed score.
-- Support weighting criteria so that more important metrics contribute more to the final score.
+## Trend Analysis
 
-## Benchmarking
+Trend analysis surfaces revenue movement over time so changes are visible at a
+glance. It computes period-over-period deltas and a moving average to smooth
+short-term noise.
 
-- Run a benchmark against one or more candidates using a consistent workload.
-- Execute multiple iterations and report aggregate statistics (min, max, mean, median, standard deviation).
-- Discard warm-up iterations so results reflect steady-state performance.
+- Direction (up/down/flat) is derived from the delta between periods.
+- Moving averages highlight the underlying trajectory.
+- Trends are exposed per bucket (daily, weekly, monthly).
 
-## Performance Metrics
+## Forecasting
 
-Tracked metrics include:
+Forecasting projects future revenue from historical data using a simple,
+reliable model (linear regression over recent periods).
 
-| Metric | Description |
-| --- | --- |
-| `durationMs` | Total elapsed time for the benchmark run |
-| `iterations` | Number of measured iterations |
-| `meanMs` | Average time per iteration |
-| `medianMs` | Median time per iteration |
-| `minMs` / `maxMs` | Fastest and slowest iteration |
-| `stdDevMs` | Standard deviation across iterations |
-| `opsPerSecond` | Throughput derived from `meanMs` |
-| `memoryBytes` | Optional memory usage captured for the run |
+- Requires a minimum number of historical periods before producing output.
+- Returns a projected value per future period with a confidence indicator.
+- Falls back gracefully when data is insufficient.
 
-## Visualization
+## Comparison
 
-- Render comparison results as a ranked table with highlighted best values.
-- Render benchmark results as a bar chart of `meanMs` (or `opsPerSecond`) per candidate.
-- Visualizations are derived directly from the tracked metrics so they stay in sync with the underlying data.
+Comparison supports evaluating revenue across two periods (e.g. this month vs.
+last month). It reports absolute and percentage change along with the direction
+of the change.
 
-## Usage
-
-1. Define the items/options to compare and the criteria to evaluate.
-2. Run the comparison to obtain a ranked, scored table.
-3. Run benchmarks for the candidates to collect performance metrics.
-4. Render the comparison table and benchmark chart for review.
+- Handles zero and missing baselines without division errors.
+- Reports both absolute delta and percentage change.
 
 ## Testing
 
-Comparison and benchmarking behavior is covered by:
+Revenue analytics behavior is covered by:
 
 ```
-npm test -- src/__tests__/comparison.test.tsx
+npm test -- src/__tests__/revenueAnalytics.test.tsx
 ```
-
-All 6 tests in the suite verify comparison scoring, benchmark accuracy, metric tracking, and visualization output.

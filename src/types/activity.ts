@@ -1,32 +1,25 @@
-export type ActivityEventType =
-  | "payment_received"
-  | "status_change"
-  | "comment"
-  | "co_creator_action"
-  | "milestone_condition_met"
-  | "milestone_released"
-  | "dispute_opened"
-  | "dispute_evidence_submitted"
-  | "dispute_resolved"
-  | "dispute_enforced";
+export type ActivityType =
+  | 'login'
+  | 'logout'
+  | 'profile_update'
+  | 'password_change'
+  | 'settings_change'
+  | 'export'
+  | 'other';
 
-export interface ActivityEvent {
-  eventId: string;
-  invoiceId: string;
-  type: ActivityEventType;
-  actor: string;
-  timestamp: number;
-  meta: Record<string, string | number | boolean>;
+export interface ActivityEntry {
+  id: string;
+  type: ActivityType;
+  description: string;
+  timestamp: string;
+  ipAddress?: string;
+  userAgent?: string;
+  metadata?: Record<string, unknown>;
 }
 
-export interface ActivityEventMessage {
-  type: "event";
-  event: ActivityEvent;
+export interface ActivityFilters {
+  type?: ActivityType | 'all';
+  search?: string;
+  startDate?: string;
+  endDate?: string;
 }
-
-export interface ActivityEventSnapshot {
-  type: "snapshot";
-  events: ActivityEvent[];
-}
-
-export type ActivityFeedMessage = ActivityEventMessage | ActivityEventSnapshot;
