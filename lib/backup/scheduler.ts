@@ -1,153 +1,179 @@
-export type ReminderChannel = 'email' | 'sms' | 'push';
+export type FinancialReportFormat = 'pdf' | 'csv' | 'xlsx' | 'json';
 
-export interface InvoiceReminder {
+export interface FinancialReportSchedule {
   id: string;
-  invoiceId: string;
-  dueDate: string;
-  scheduleAt: string;
-  channel: ReminderChannel;
-  message?: string;
-  status: 'scheduled' | 'sent' | 'failed' | 'cancelled';
-  sentAt?: string;
-  attempts: number;
-  lastError?: string;
+  name: string;
+  format: FinancialReportFormat;
+  cron: string;
+  recipients: string[];
+  enabled: boolean;
+  lastRunAt?: Date;
+  nextRunAt?: Date;
 }
 
-export interface ReminderSetupInput {
-  invoiceId: string;
-  dueDate: string;
-  channel?: ReminderChannel;
-  message?: string;
-  offsetDays?: number;
+export interface FinancialReportData {
+  title: string;
+  periodStart: Date;
+  periodEnd: Date;
+  rows: Array<Record<string, string | number>>;
+  summary?: Record<string, string | number>;
 }
 
-export interface ReminderDispatchResult {
-  reminderId: string;
+export interface GeneratedFinancialReport {
+  scheduleId: string;
+  format: FinancialReportFormat;
+  filename: string;
+  content: string;
+  generatedAt: Date;
+}
+
+export interface EmailDeliveryResult {
+  scheduleId: string;
+  recipients: string[];
   delivered: boolean;
   error?: string;
 }
 
-export type ReminderNotifier = (reminder: InvoiceReminder) => Promise<void>;
-
-const reminders = new Map<string, InvoiceReminder>();
-let notifier: ReminderNotifier | null = null;
-let sequence = 0;
-
-function nextId(): string {
-  sequence += 1;
-  return `reminder-${Date.now()}-${sequence}`;
+export interface FinancialReportSchedulerConfig {
+  schedules?: FinancialReportSchedule[];
+  generateReport: (schedule: FinancialReportSchedule) => Promise<FinancialReportData>;
+  sendEmail?: (report: GeneratedFinancialReport, recipients: string[]) => Promise<void>;
+  now?: () => Date;
 }
 
-function computeScheduleAt(dueDate: string, offsetDays: number): string {
-  const due = new Date(dueDate);
-  if (Number.isNaN(due.getTime())) {
-    throw new Error(`Invalid due date: ${dueDate}`);
+const SUPPORTED_FORMATS: FinancialReportFormat[] = ['pdf', 'csv', 'xlsx', 'json'];
+
+function escapeCsvValue(value: string | number): string {
+  const text = String(value);
+  if (/[",\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
   }
-  due.setDate(due.getDate() - offsetDays);
-  return due.toISOString();
+  return text;
 }
 
-export function setReminderNotifier(fn: ReminderNotifier | null): void {
-  notifier = fn;
-}
-
-export function setupInvoiceReminder(input: ReminderSetupInput): InvoiceReminder {
-  if (!input.invoiceId) {
-    throw new Error('invoiceId is required');
+export function formatFinancialReport(
+  data: FinancialReportData,
+  format: FinancialReportFormat
+): string {
+  if (!SUPPORTED_FORMATS.includes(format)) {
+    throw new Error(`Unsupported financial report format: ${format}`);
   }
-  const offsetDays = input.offsetDays ?? 3;
-  const reminder: InvoiceReminder = {
-    id: nextId(),
-    invoiceId: input.invoiceId,
-    dueDate: input.dueDate,
-    scheduleAt: computeScheduleAt(input.dueDate, offsetDays),
-    channel: input.channel ?? 'email',
-    message: input.message,
-    status: 'scheduled',
-    attempts: 0,
-  };
-  reminders.set(reminder.id, reminder);
-  return reminder;
-}
 
-export function updateReminderSchedule(
-  reminderId: string,
-  scheduleAt: string,
-  channel?: ReminderChannel,
-): InvoiceReminder {
-  const reminder = reminders.get(reminderId);
-  if (!reminder) {
-    throw new Error(`Reminder not found: ${reminderId}`);
+  if (format === 'json') {
+    return JSON.stringify(
+      {
+        title: data.title,
+        periodStart: data.periodStart.toISOString(),
+        periodEnd: data.periodEnd.toISOString(),
+        summary: data.summary ?? {},
+        rows: data.rows,
+      },
+      null,
+      2
+    );
   }
-  if (Number.isNaN(new Date(scheduleAt).getTime())) {
-    throw new Error(`Invalid schedule date: ${scheduleAt}`);
-  }
-  reminder.scheduleAt = new Date(scheduleAt).toISOString();
-  if (channel) {
-    reminder.channel = channel;
-  }
-  if (reminder.status === 'cancelled') {
-    reminder.status = 'scheduled';
-  }
-  return reminder;
-}
 
-export function cancelReminder(reminderId: string): InvoiceReminder {
-  const reminder = reminders.get(reminderId);
-  if (!reminder) {
-    throw new Error(`Reminder not found: ${reminderId}`);
-  }
-  reminder.status = 'cancelled';
-  return reminder;
-}
+  const headers = data.rows.length > 0 ? Object.keys(data.rows[0]) : [];
+  const lines: string[] = [];
 
-export function getReminder(reminderId: string): InvoiceReminder | undefined {
-  return reminders.get(reminderId);
-}
-
-export function listReminders(invoiceId?: string): InvoiceReminder[] {
-  const all = Array.from(reminders.values());
-  return invoiceId ? all.filter((r) => r.invoiceId === invoiceId) : all;
-}
-
-export function getReminderHistory(invoiceId: string): InvoiceReminder[] {
-  return listReminders(invoiceId).sort(
-    (a, b) => new Date(a.scheduleAt).getTime() - new Date(b.scheduleAt).getTime(),
-  );
-}
-
-export async function dispatchDueReminders(
-  now: Date = new Date(),
-): Promise<ReminderDispatchResult[]> {
-  const results: ReminderDispatchResult[] = [];
-  const due = Array.from(reminders.values()).filter(
-    (r) => r.status === 'scheduled' && new Date(r.scheduleAt).getTime() <= now.getTime(),
-  );
-  for (const reminder of due) {
-    reminder.attempts += 1;
-    try {
-      if (notifier) {
-        await notifier(reminder);
-      }
-      reminder.status = 'sent';
-      reminder.sentAt = now.toISOString();
-      reminder.lastError = undefined;
-      results.push({ reminderId: reminder.id, delivered: true });
-    } catch (err) {
-      reminder.status = 'failed';
-      reminder.lastError = err instanceof Error ? err.message : String(err);
-      results.push({
-        reminderId: reminder.id,
-        delivered: false,
-        error: reminder.lastError,
-      });
+  if (format === 'csv') {
+    lines.push(headers.map(escapeCsvValue).join(','));
+    for (const row of data.rows) {
+      lines.push(headers.map((header) => escapeCsvValue(row[header] ?? '')).join(','));
     }
+    return lines.join('\n');
   }
-  return results;
+
+  // pdf and xlsx are represented as tab-delimited text payloads for downstream renderers.
+  lines.push(headers.join('\t'));
+  for (const row of data.rows) {
+    lines.push(headers.map((header) => String(row[header] ?? '')).join('\t'));
+  }
+  return lines.join('\n');
 }
 
-export function clearReminders(): void {
-  reminders.clear();
+export async function generateFinancialReport(
+  schedule: FinancialReportSchedule,
+  generateReport: (schedule: FinancialReportSchedule) => Promise<FinancialReportData>
+): Promise<GeneratedFinancialReport> {
+  const data = await generateReport(schedule);
+  const content = formatFinancialReport(data, schedule.format);
+  const extension = schedule.format === 'xlsx' ? 'xlsx' : schedule.format;
+  const filename = `${schedule.name.replace(/[^a-z0-9-_]+/gi, '_').toLowerCase()}.${extension}`;
+
+  return {
+    scheduleId: schedule.id,
+    format: schedule.format,
+    filename,
+    content,
+    generatedAt: new Date(),
+  };
 }
 
-export async function registerBackupScheduler(config: any): Promise<void> {}
+export async function deliverFinancialReportByEmail(
+  report: GeneratedFinancialReport,
+  recipients: string[],
+  sendEmail?: (report: GeneratedFinancialReport, recipients: string[]) => Promise<void>
+): Promise<EmailDeliveryResult> {
+  if (recipients.length === 0) {
+    return {
+      scheduleId: report.scheduleId,
+      recipients,
+      delivered: false,
+      error: 'No recipients configured',
+    };
+  }
+
+  if (!sendEmail) {
+    return {
+      scheduleId: report.scheduleId,
+      recipients,
+      delivered: false,
+      error: 'Email delivery is not configured',
+    };
+  }
+
+  try {
+    await sendEmail(report, recipients);
+    return {
+      scheduleId: report.scheduleId,
+      recipients,
+      delivered: true,
+    };
+  } catch (error) {
+    return {
+      scheduleId: report.scheduleId,
+      recipients,
+      delivered: false,
+      error: error instanceof Error ? error.message : 'Email delivery failed',
+    };
+  }
+}
+
+export async function runFinancialReportSchedule(
+  schedule: FinancialReportSchedule,
+  config: FinancialReportSchedulerConfig
+): Promise<{ report: GeneratedFinancialReport; delivery: EmailDeliveryResult }> {
+  const report = await generateFinancialReport(schedule, config.generateReport);
+  const delivery = await deliverFinancialReportByEmail(
+    report,
+    schedule.recipients,
+    config.sendEmail
+  );
+  return { report, delivery };
+}
+
+export async function registerBackupScheduler(
+  config: FinancialReportSchedulerConfig
+): Promise<void> {
+  const schedules = config.schedules ?? [];
+  const now = config.now ? config.now() : new Date();
+
+  for (const schedule of schedules) {
+    if (!schedule.enabled) {
+      continue;
+    }
+    schedule.lastRunAt = now;
+    await runFinancialReportSchedule(schedule, config);
+  }
+}
