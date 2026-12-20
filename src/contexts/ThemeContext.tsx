@@ -39,6 +39,8 @@ function resolveTheme(mode: ThemeMode): ResolvedTheme {
 function applyTheme(resolved: ResolvedTheme) {
   const root = document.documentElement;
   root.setAttribute("data-theme", resolved);
+  // Native form controls, scrollbars and autofill follow the theme too.
+  root.style.colorScheme = resolved;
   if (resolved === "dark") {
     root.classList.add("dark");
   } else {

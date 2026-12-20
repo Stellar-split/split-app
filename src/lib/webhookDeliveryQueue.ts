@@ -132,7 +132,7 @@ async function attempt(
 export async function processQueue(): Promise<void> {
   if (typeof window === "undefined") return;
   const now = Date.now();
-  let queue = readQueue();
+  const queue = readQueue();
   const dlq = readDLQ();
 
   const pending = queue.filter((item) => item.nextAttemptAt <= now);
@@ -165,7 +165,11 @@ export async function processQueue(): Promise<void> {
     }
   }
 
-  writeQueue(deferred);
+  // Deliveries enqueued while the attempts above were awaiting the network
+  // are in storage but not in our snapshot: keep them instead of overwriting.
+  const snapshotIds = new Set(queue.map((item) => item.id));
+  const arrivedMeanwhile = readQueue().filter((item) => !snapshotIds.has(item.id));
+  writeQueue([...deferred, ...arrivedMeanwhile]);
   writeDLQ(dlq);
 }
 
