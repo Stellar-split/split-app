@@ -8,6 +8,7 @@ import QRModal from "@/components/QRModal";
 import WalletErrorModal, { type WalletErrorType } from "@/components/WalletErrorModal";
 import { useToast } from "@/contexts/ToastContext";
 import type { LedgerStatus } from "@/lib/ledger";
+import { getBlockchainClient } from "@/lib/blockchain";
 
 interface Props {
   /** Smaller footprint for the sticky header nav: address badge + single connect button, no balance line. */
@@ -75,8 +76,20 @@ export default function WalletConnect({ compact = false }: Props) {
   const [qrOpen, setQrOpen] = useState(false);
   const [qrUri, setQrUri] = useState<string>("");
   const [ledgerConnecting, setLedgerConnecting] = useState(false);
+  const [txPending, setTxPending] = useState(false);
+  const [txHash, setTxHash] = useState<string | null>(null);
 
   const USDC_CONTRACT_ID = process.env.NEXT_PUBLIC_USDC_ADDRESS ?? "";
+
+  // Keep the blockchain client's wallet state in sync with the connected wallet.
+  useEffect(() => {
+    const client = getBlockchainClient();
+    if (address) {
+      client.setWallet(address, walletType ?? undefined);
+    } else {
+      client.clearWallet();
+    }
+  }, [address, walletType]);
 
   useEffect(() => {
     if (!address || !USDC_CONTRACT_ID) {
@@ -148,6 +161,51 @@ export default function WalletConnect({ compact = false }: Props) {
 
   const handleDisconnect = async () => {
     await disconnect();
+    setTxHash(null);
+  };
+
+  const handleContractCall = async () => {
+    if (!address) return;
+    setTxPending(true);
+    try {
+      const client = getBlockchainClient();
+      const result = await client.callContract(USDC_CONTRACT_ID, "balance", [address]);
+      toast.success(`Contract call succeeded: ${String(result)}`);
+    } catch (e) {
+      const errType = classifyWalletError(e);
+      if (errType === "rejected") {
+        toast.error("Transaction rejected. Try again when you're ready.");
+      } else {
+        setModalError(errType);
+      }
+    } finally {
+      setTxPending(false);
+    }
+  };
+
+  const handleSendTransaction = async () => {
+    if (!address) return;
+    setTxPending(true);
+    try {
+      const client = getBlockchainClient();
+      const hash = await client.sendTransaction({
+        from: address,
+        to: address,
+        amount: "0",
+        asset: USDC_CONTRACT_ID || undefined,
+      });
+      setTxHash(hash);
+      toast.success("Transaction sent.");
+    } catch (e) {
+      const errType = classifyWalletError(e);
+      if (errType === "rejected") {
+        toast.error("Transaction rejected. Try again when you're ready.");
+      } else {
+        setModalError(errType);
+      }
+    } finally {
+      setTxPending(false);
+    }
   };
 
   // Connected state
@@ -187,6 +245,31 @@ export default function WalletConnect({ compact = false }: Props) {
               : USDC_CONTRACT_ID
               ? "Unable to load balance"
               : "USDC contract not configured"}
+          </div>
+        )}
+        {!compact && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleContractCall}
+              disabled={txPending}
+              className="min-h-11 px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm font-semibold transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              aria-label="Call contract"
+            >
+              {txPending ? "Working…" : "Call Contract"}
+            </button>
+            <button
+              onClick={handleSendTransaction}
+              disabled={txPending}
+              className="min-h-11 px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm font-semibold transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              aria-label="Send transaction"
+            >
+              {txPending ? "Working…" : "Send Transaction"}
+            </button>
+            {txHash && (
+              <span className="font-mono text-xs text-gray-500 dark:text-gray-400">
+                Tx: {truncateAddress(txHash)}
+              </span>
+            )}
           </div>
         )}
       </div>

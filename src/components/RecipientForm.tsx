@@ -42,6 +42,8 @@ export default function RecipientForm({
   const [savedSearchQuery, setSavedSearchQuery] = useState("");
   const savedDropdownRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const rowContainerRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const pendingFocusIndexRef = useRef<number | null>(null);
 
   const parseRecipientFile = async (file: File): Promise<RecipientRow[]> => {
     const text = await file.text();
@@ -83,7 +85,24 @@ export default function RecipientForm({
     onChange(next);
   };
 
-  const addRow = () => onChange([...recipients, { address: "", amount: "", label: "" }]);
+  const addRow = () => {
+    pendingFocusIndexRef.current = recipients.length;
+    onChange([...recipients, { address: "", amount: "", label: "" }]);
+  };
+
+  // Move focus to the first input of a newly added row so mobile keyboards
+  // open immediately and the user can keep typing without extra taps.
+  useEffect(() => {
+    const index = pendingFocusIndexRef.current;
+    if (index === null) return;
+    if (index >= recipients.length) return;
+    pendingFocusIndexRef.current = null;
+    const container = rowContainerRefs.current[index];
+    const firstInput = container?.querySelector<HTMLInputElement>(
+      'input:not([type="hidden"]):not([disabled])'
+    );
+    firstInput?.focus();
+  }, [recipients.length]);
 
   const removeRow = (index: number) =>
     onChange(recipients.filter((_, i) => i !== index));
@@ -189,27 +208,34 @@ export default function RecipientForm({
   return (
     <div className="flex flex-col gap-3">
       {recipients.map((row, i) => (
-        <LineItemRow
+        <div
           key={i}
-          index={i}
-          address={row.address}
-          amount={row.amount}
-          label={row.label}
-          email={row.email}
-          equalSplit={equalSplit}
-          amountOverride={amountOverride}
-          amountSuggestions={amountSuggestions}
-          activeField={activeField}
-          activeIndex={activeIndex}
-          canRemove={recipients.length > 1}
-          emailByAddress={emailByAddress}
-          onAddressChange={(address, label, email) => updateRow(i, address, label, email)}
-          onAmountChange={(amount) => handleAmountChange(i, amount)}
-          onAmountFocus={() => handleAmountFocus(i)}
-          onAmountSuggestionSelect={(amount) => selectAmountSuggestion(i, amount)}
-          onRemove={() => removeRow(i)}
-          onEmailChange={(email) => updateRow(i, row.address, row.label, email)}
-        />
+          ref={(el) => {
+            rowContainerRefs.current[i] = el;
+          }}
+          className="scroll-mt-24"
+        >
+          <LineItemRow
+            index={i}
+            address={row.address}
+            amount={row.amount}
+            label={row.label}
+            email={row.email}
+            equalSplit={equalSplit}
+            amountOverride={amountOverride}
+            amountSuggestions={amountSuggestions}
+            activeField={activeField}
+            activeIndex={activeIndex}
+            canRemove={recipients.length > 1}
+            emailByAddress={emailByAddress}
+            onAddressChange={(address, label, email) => updateRow(i, address, label, email)}
+            onAmountChange={(amount) => handleAmountChange(i, amount)}
+            onAmountFocus={() => handleAmountFocus(i)}
+            onAmountSuggestionSelect={(amount) => selectAmountSuggestion(i, amount)}
+            onRemove={() => removeRow(i)}
+            onEmailChange={(email) => updateRow(i, row.address, row.label, email)}
+          />
+        </div>
       ))}
 
       {hasInvalidAddress && (
@@ -258,9 +284,21 @@ export default function RecipientForm({
         <div ref={savedDropdownRef} className="relative mt-2">
           <input
             type="search"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder="Search saved recipients..."
             value={savedSearchQuery}
             onChange={(e) => setSavedSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
             className="w-full min-h-11 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             autoFocus
           />

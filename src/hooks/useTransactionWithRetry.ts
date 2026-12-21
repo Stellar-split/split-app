@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useToast } from '@/contexts/ToastContext';
+import { blockchainClient } from '@/services/blockchainClient';
 
 interface RetryOptions {
   maxRetries?: number;
@@ -41,12 +42,51 @@ const LEDGER_ERROR_MESSAGES: Record<string, string> = {
   denied: 'Transaction was rejected on your Ledger device.',
 };
 
+// Wallet rejections (user declined signing) must never be retried.
+const WALLET_REJECTION_PATTERNS = [
+  'user rejected',
+  'user denied',
+  'user cancelled',
+  'user canceled',
+  'rejected by user',
+  'denied by user',
+  'transaction rejected',
+  'request rejected',
+  'declined',
+  '0x6985',
+];
+
 function isLedgerError(error: any): boolean {
   const message = String(error?.message || error || '').toLowerCase();
   const name = String(error?.name || '').toLowerCase();
   const code = String(error?.code || error?.statusCode || '').toLowerCase();
   const haystack = `${message} ${name} ${code}`;
   return LEDGER_ERROR_PATTERNS.some((pattern) => haystack.includes(pattern));
+}
+
+function isWalletRejection(error: any): boolean {
+  const message = String(error?.message || error || '').toLowerCase();
+  const name = String(error?.name || '').toLowerCase();
+  const code = String(error?.code || error?.statusCode || '').toLowerCase();
+  const haystack = `${message} ${name} ${code}`;
+  return WALLET_REJECTION_PATTERNS.some((pattern) => haystack.includes(pattern));
+}
+
+function isTransientSubmissionError(error: any): boolean {
+  const message = String(error?.message || error || '').toLowerCase();
+  const code = String(error?.code || error?.statusCode || '').toLowerCase();
+  const haystack = `${message} ${code}`;
+  return (
+    haystack.includes('timeout') ||
+    haystack.includes('timed out') ||
+    haystack.includes('network') ||
+    haystack.includes('econnreset') ||
+    haystack.includes('econnrefused') ||
+    haystack.includes('temporarily unavailable') ||
+    haystack.includes('try again') ||
+    haystack.includes('rate limit') ||
+    haystack.includes('too many requests')
+  );
 }
 
 function getLedgerErrorMessage(error: any): string {
@@ -65,6 +105,14 @@ export function useTransactionWithRetry(options?: RetryOptions) {
 
   const getStatusCode = (error: any): number | undefined => {
     return error?.response?.status || error?.status;
+  };
+
+  const isRetryableError = (error: any): boolean => {
+    const statusCode = getStatusCode(error);
+    if (statusCode !== undefined && opts.retryableStatusCodes.includes(statusCode)) {
+      return true;
+    }
+    return isTransientSubmissionError(error);
   };
 
   const delay = (ms: number, operationId: string): Promise<void> => {
@@ -113,10 +161,15 @@ export function useTransactionWithRetry(options?: RetryOptions) {
             throw lastError;
           }
 
+          // Wallet rejections are user-initiated; never retry them.
+          if (isWalletRejection(error)) {
+            if (toastId) toast.dismiss(toastId);
+            toast.error('Transaction was rejected in your wallet.');
+            throw lastError;
+          }
+
           const statusCode = getStatusCode(error);
-          const isRetryable =
-            opts.retryableStatusCodes.includes(statusCode!) &&
-            attempt < opts.maxRetries;
+          const isRetryable = isRetryableError(error) && attempt < opts.maxRetries;
 
           if (isRetryable) {
             const delayMs = Math.min(
@@ -143,8 +196,8 @@ export function useTransactionWithRetry(options?: RetryOptions) {
 
             if (toastId) toast.dismiss(toastId);
 
-            if (isMaxRetries && opts.retryableStatusCodes.includes(statusCode!)) {
-              // Max retries for rate limit
+            if (isMaxRetries && isRetryableError(error)) {
+              // Max retries for transient/rate-limit failures
               toast.error(`${errorMsg}. Please try again later.`);
             } else {
               // Other errors
@@ -171,5 +224,26 @@ export function useTransactionWithRetry(options?: RetryOptions) {
     }
   }, []);
 
-  return { executeWithRetry, cancel, attemptCount };
+  const submitTransaction = useCallback(
+    async <T,>(
+      fn: () => Promise<T>,
+      operationId: string = `tx-${Date.now()}-${Math.random()}`
+    ): Promise<T> => {
+      const controller = new AbortController();
+      abortControllers.current.set(operationId, controller);
+      try {
+        const result = await executeWithRetry(fn, operationId);
+        const hash = (result as any)?.hash ?? (result as any)?.txHash;
+        if (hash && typeof blockchainClient?.waitForConfirmation === 'function') {
+          await blockchainClient.waitForConfirmation(hash);
+        }
+        return result;
+      } finally {
+        abortControllers.current.delete(operationId);
+      }
+    },
+    [executeWithRetry]
+  );
+
+  return { executeWithRetry, submitTransaction, cancel, attemptCount };
 }

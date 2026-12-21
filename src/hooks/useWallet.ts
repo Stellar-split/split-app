@@ -16,6 +16,8 @@ import {
   DEFAULT_LEDGER_DERIVATION_PATH,
 } from "@/lib/ledger";
 import type { LedgerStatus } from "@/lib/ledger";
+import { signTransactionWithWallet } from "@/lib/blockchainClient";
+import type { WalletMetadata } from "@/lib/blockchainClient";
 
 const STORAGE_KEY = "stellarsplit_wallet";
 const DERIVATION_PATH_KEY = "stellarsplit_ledger_derivation_path";
@@ -34,6 +36,19 @@ interface WalletState {
   ledgerStatus: LedgerStatus;
   derivationPath: string;
 }
+
+export interface SignTransactionResult {
+  signedXdr: string;
+  signerAddress: string;
+  walletType: WalletType;
+}
+
+export interface WalletMetadataSnapshot extends WalletMetadata {
+  isConnected: boolean;
+  ledgerStatus: LedgerStatus;
+  derivationPath: string;
+}
+=======
 
 function readDerivationPath(): string {
   if (typeof window === "undefined") return DEFAULT_LEDGER_DERIVATION_PATH;
@@ -281,6 +296,39 @@ export function useWallet() {
 
   const isConnected = state.address !== null && state.walletType !== null;
 
+  const signTransaction = useCallback(
+    async (xdr: string, options?: { networkPassphrase?: string }): Promise<SignTransactionResult> => {
+      if (!state.address || !state.walletType) {
+        throw new Error("Wallet is not connected");
+      }
+
+      const signedXdr = await signTransactionWithWallet(xdr, {
+        walletType: state.walletType,
+        address: state.address,
+        derivationPath: state.derivationPath,
+        networkPassphrase: options?.networkPassphrase,
+      });
+
+      return {
+        signedXdr,
+        signerAddress: state.address,
+        walletType: state.walletType,
+      };
+    },
+    [state.address, state.walletType, state.derivationPath],
+  );
+
+  const getWalletMetadata = useCallback((): WalletMetadataSnapshot => {
+    return {
+      address: state.address,
+      walletType: state.walletType,
+      network: state.walletType === "ledger" ? "ledger" : "browser",
+      derivationPath: state.derivationPath,
+      isConnected,
+      ledgerStatus: state.ledgerStatus,
+    };
+  }, [state.address, state.walletType, state.derivationPath, state.ledgerStatus, isConnected]);
+
   return {
     ...state,
     isConnected,
@@ -288,5 +336,7 @@ export function useWallet() {
     disconnect,
     setDerivationPath,
     refreshLedgerStatus,
+    signTransaction,
+    getWalletMetadata,
   };
 }

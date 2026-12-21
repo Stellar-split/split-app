@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useId } from "react";
+import { useState, useEffect, useCallback, useId, useRef } from "react";
 
 type Denomination = "XLM" | "USDC";
 
@@ -46,19 +46,10 @@ export default function AmountDenominationInput({
 }: AmountDenominationInputProps) {
   const inputId = useId();
   const convertedId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  // Compute the equivalent amount in the other denomination for the hint label
-  const otherDenom: Denomination = denomination === "XLM" ? "USDC" : "XLM";
-  const convertedAmount = (() => {
-    if (!xlmToUsdcRate || !value || isNaN(parseFloat(value))) return null;
-    const n = parseFloat(value);
-    if (denomination === "XLM") {
-      return (n * xlmToUsdcRate).toFixed(2);
-    } else {
-      return (n / xlmToUsdcRate).toFixed(7);
-    }
-  })();
-
+  // Keep the input focused after a denomination switch so the mobile
+  // decimal keyboard stays open and the user can continue typing.
   const handleToggle = useCallback(() => {
     const next: Denomination = denomination === "XLM" ? "USDC" : "XLM";
 
@@ -66,6 +57,7 @@ export default function AmountDenominationInput({
       // Can't convert — clear the value and switch denomination
       onDenominationChange(next);
       onChange("");
+      inputRef.current?.focus();
       return;
     }
 
@@ -82,7 +74,20 @@ export default function AmountDenominationInput({
     const decimals = next === "USDC" ? 2 : 7;
     onDenominationChange(next);
     onChange(converted.toFixed(decimals));
+    inputRef.current?.focus();
   }, [denomination, value, xlmToUsdcRate, onDenominationChange, onChange]);
+
+  // Compute the equivalent amount in the other denomination for the hint label
+  const otherDenom: Denomination = denomination === "XLM" ? "USDC" : "XLM";
+  const convertedAmount = (() => {
+    if (!xlmToUsdcRate || !value || isNaN(parseFloat(value))) return null;
+    const n = parseFloat(value);
+    if (denomination === "XLM") {
+      return (n * xlmToUsdcRate).toFixed(2);
+    } else {
+      return (n / xlmToUsdcRate).toFixed(7);
+    }
+  })();
 
   const borderCls = error
     ? "border-red-500 focus-within:ring-red-500"
@@ -109,12 +114,33 @@ export default function AmountDenominationInput({
         className={`flex items-stretch w-full min-h-11 rounded-lg border bg-gray-800 transition-colors focus-within:outline-none focus-within:ring-2 ${borderCls} overflow-hidden`}
       >
         <input
+          ref={inputRef}
           id={inputId}
-          type="number"
-          min="0"
-          step="any"
+          type="text"
+          inputMode="decimal"
+          enterKeyHint="done"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          pattern="[0-9]*[.,]?[0-9]*"
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            // Normalize comma decimal separators from locales that use them
+            const next = e.target.value.replace(",", ".");
+            if (next === "" || /^\d*\.?\d*$/.test(next)) {
+              onChange(next);
+            }
+          }}
+          onFocus={(e) => {
+            // Select all on focus for quick replacement on mobile
+            e.currentTarget.select();
+          }}
+          onBlur={(e) => {
+            // Trim trailing decimal point left behind by the decimal keyboard
+            const trimmed = e.target.value.replace(/\.$/, "");
+            if (trimmed !== e.target.value) onChange(trimmed);
+          }}
           disabled={disabled}
           required={required}
           placeholder="0.0000000"
@@ -127,13 +153,14 @@ export default function AmountDenominationInput({
               ? convertedId
               : undefined
           }
-          className="flex-1 min-w-0 bg-transparent px-4 py-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex-1 min-w-0 bg-transparent px-4 py-2 text-base sm:text-sm text-gray-100 placeholder-gray-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
 
         {/* Denomination toggle button */}
         <button
           type="button"
           onClick={handleToggle}
+          onMouseDown={(e) => e.preventDefault()}
           disabled={disabled}
           aria-label={`Switch to ${otherDenom}`}
           title={

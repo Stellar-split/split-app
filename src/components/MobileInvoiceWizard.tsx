@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 
 export interface InvoiceTemplate {
@@ -50,6 +50,38 @@ export default function MobileInvoiceWizard({ onSubmit, onCancel }: Props) {
   const [smartFillActive, setSmartFillActive] = useState(false);
   const [voiceActive, setVoiceActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const recipientInputRef = useRef<HTMLInputElement>(null);
+  const amountInputRef = useRef<HTMLInputElement>(null);
+  const memoInputRef = useRef<HTMLInputElement>(null);
+  const reviewButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Focus management: focus the first field when entering the details step,
+  // and move focus to the primary action when entering review.
+  useEffect(() => {
+    if (step === 'details') {
+      recipientInputRef.current?.focus();
+    } else if (step === 'review') {
+      reviewButtonRef.current?.focus();
+    }
+  }, [step]);
+
+  // Dismiss the on-screen keyboard by blurring the active element.
+  const dismissKeyboard = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      active.blur();
+    }
+  };
+
+  const goToReview = () => {
+    dismissKeyboard();
+    setStep('review');
+  };
+
+  const goToDetails = () => {
+    dismissKeyboard();
+    setStep('details');
+  };
 
   const selectTemplate = (t: InvoiceTemplate) => {
     setForm((f) => ({
@@ -107,6 +139,8 @@ export default function MobileInvoiceWizard({ onSubmit, onCancel }: Props) {
     form.recipient.trim().length > 0 &&
     form.amount.trim().length > 0 &&
     parseFloat(form.amount) > 0;
+
+  const isEmailRecipient = form.recipient.includes('@');
 
   if (step === 'template') {
     return (
@@ -191,10 +225,23 @@ export default function MobileInvoiceWizard({ onSubmit, onCancel }: Props) {
             Recipient Address
           </label>
           <input
+            ref={recipientInputRef}
             id="recipient"
-            type="text"
+            type={isEmailRecipient ? 'email' : 'text'}
+            inputMode={isEmailRecipient ? 'email' : 'text'}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
             value={form.recipient}
             onChange={(e) => setForm((f) => ({ ...f, recipient: e.target.value }))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                amountInputRef.current?.focus();
+              }
+            }}
             placeholder="G…"
             className="rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none min-h-[48px]"
           />
@@ -207,11 +254,20 @@ export default function MobileInvoiceWizard({ onSubmit, onCancel }: Props) {
               Amount
             </label>
             <input
+              ref={amountInputRef}
               id="amount"
-              type="number"
+              type="text"
               inputMode="decimal"
+              autoComplete="off"
+              enterKeyHint="next"
               value={form.amount}
               onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  memoInputRef.current?.focus();
+                }
+              }}
               placeholder="0.00"
               className="rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none min-h-[48px]"
             />
@@ -237,17 +293,27 @@ export default function MobileInvoiceWizard({ onSubmit, onCancel }: Props) {
             Memo <span className="text-gray-500">(optional)</span>
           </label>
           <input
+            ref={memoInputRef}
             id="memo"
             type="text"
+            inputMode="text"
+            autoComplete="off"
+            enterKeyHint="done"
             value={form.memo}
             onChange={(e) => setForm((f) => ({ ...f, memo: e.target.value }))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                dismissKeyboard();
+              }
+            }}
             placeholder="Add a note…"
             className="rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none min-h-[48px]"
           />
         </div>
 
         <button
-          onClick={() => setStep('review')}
+          onClick={goToReview}
           disabled={!isDetailsValid}
           className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold py-3 mt-2 transition-colors min-h-[52px]"
         >
@@ -262,7 +328,7 @@ export default function MobileInvoiceWizard({ onSubmit, onCancel }: Props) {
     <div className="flex flex-col gap-4 p-4 max-w-lg mx-auto" data-testid="mobile-invoice-wizard-review">
       <div className="flex items-center gap-2">
         <button
-          onClick={() => setStep('details')}
+          onClick={goToDetails}
           aria-label="Back to details"
           className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 min-h-11 min-w-11"
         >
@@ -295,6 +361,7 @@ export default function MobileInvoiceWizard({ onSubmit, onCancel }: Props) {
       </div>
 
       <button
+        ref={reviewButtonRef}
         onClick={handleSubmit}
         className="w-full rounded-xl bg-green-600 hover:bg-green-500 text-white font-bold py-3 transition-colors min-h-[52px]"
       >

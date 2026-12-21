@@ -1,19 +1,197 @@
-export const apiClient = {
-  get: async (url: string) => ({ ok: true, status: 200 }),
-  post: async (url: string, data: any) => ({ ok: true, status: 200 }),
-  delete: async (url: string) => ({ ok: true, status: 200 }),
-  put: async (url: string, data: any) => ({ ok: true, status: 200 }),
-  patch: async (url: string, data: any) => ({ ok: true, status: 200 }),
-};
-
-export async function apiFetch(url: string, options?: any): Promise<any> {
-  return {};
+export interface ApiResponse<T = any> {
+  ok: boolean;
+  status: number;
+  data?: T;
+  error?: string;
+  headers?: Record<string, string>;
 }
 
+export interface ApiRequestOptions {
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  timeout?: number;
+  credentials?: RequestCredentials;
+  body?: any;
+  method?: string;
+}
+
+const DEFAULT_TIMEOUT = 30000;
+
+function buildHeaders(
+  base?: Record<string, string>,
+  extra?: Record<string, string>,
+  hasJsonBody?: boolean
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(base || {}),
+    ...(extra || {}),
+  };
+  if (hasJsonBody && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  return headers;
+}
+
+function serializeBody(data: any): { body: any; hasJsonBody: boolean } {
+  if (data === undefined || data === null) {
+    return { body: undefined, hasJsonBody: false };
+  }
+  if (typeof data === 'string') {
+    return { body: data, hasJsonBody: false };
+  }
+  return { body: JSON.stringify(data), hasJsonBody: true };
+}
+
+async function parseResponse(response: Response): Promise<any> {
+  const contentType = response.headers?.get?.('content-type') || '';
+  if (contentType.includes('application/json')) {
+    try {
+      return await response.json();
+    } catch {
+      return undefined;
+    }
+  }
+  try {
+    const text = await response.text();
+    if (!text) return undefined;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+async function request<T = any>(
+  method: string,
+  url: string,
+  data?: any,
+  options?: ApiRequestOptions
+): Promise<ApiResponse<T>> {
+  const { body, hasJsonBody } = serializeBody(data);
+  const headers = buildHeaders(options?.headers, undefined, hasJsonBody);
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const timeout = options?.timeout ?? DEFAULT_TIMEOUT;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  if (controller && timeout > 0) {
+    timeoutId = setTimeout(() => controller.abort(), timeout);
+  }
+
+  const signal = options?.signal ?? controller?.signal;
+
+  try {
+    const response = await fetch(url, {
+      method,
+      headers,
+      body,
+      signal,
+      credentials: options?.credentials,
+    });
+
+    const parsed = await parseResponse(response);
+    const responseHeaders: Record<string, string> = {};
+    response.headers?.forEach?.((value, key) => {
+      responseHeaders[key] = value;
+    });
+
+    if (!response.ok) {
+      const errorMessage =
+        (parsed && typeof parsed === 'object' && (parsed.error || parsed.message)) ||
+        `Request failed with status ${response.status}`;
+      return {
+        ok: false,
+        status: response.status,
+        data: parsed,
+        error: String(errorMessage),
+        headers: responseHeaders,
+      };
+    }
+
+    return {
+      ok: true,
+      status: response.status,
+      data: parsed,
+      headers: responseHeaders,
+    };
+  } catch (err: any) {
+    const isAbort = err?.name === 'AbortError';
+    return {
+      ok: false,
+      status: 0,
+      error: isAbort ? 'Request timed out' : err?.message || 'Network error',
+    };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+export const apiClient = {
+  get: async <T = any>(url: string, options?: ApiRequestOptions): Promise<ApiResponse<T>> =>
+    request<T>('GET', url, undefined, options),
+  post: async <T = any>(url: string, data?: any, options?: ApiRequestOptions): Promise<ApiResponse<T>> =>
+    request<T>('POST', url, data, options),
+  delete: async <T = any>(url: string, options?: ApiRequestOptions): Promise<ApiResponse<T>> =>
+    request<T>('DELETE', url, undefined, options),
+  put: async <T = any>(url: string, data?: any, options?: ApiRequestOptions): Promise<ApiResponse<T>> =>
+    request<T>('PUT', url, data, options),
+  patch: async <T = any>(url: string, data?: any, options?: ApiRequestOptions): Promise<ApiResponse<T>> =>
+    request<T>('PATCH', url, data, options),
+};
+
+export async function apiFetch<T = any>(
+  url: string,
+  options?: ApiRequestOptions
+): Promise<ApiResponse<T>> {
+  const method = (options?.method || 'GET').toUpperCase();
+  const data = options?.body;
+  return request<T>(method, url, data, options);
+}
+
+let csrfTokenCache: string | null = null;
+let csrfExpiryCache: number | null = null;
+
 export async function getCsrfToken(forceRefresh?: boolean): Promise<string> {
-  return '';
+  if (!forceRefresh && csrfTokenCache && csrfExpiryCache && Date.now() < csrfExpiryCache) {
+    return csrfTokenCache;
+  }
+  const response = await apiClient.get<{ token?: string; csrfToken?: string }>('/api/csrf-token');
+  const token = response?.data?.token || response?.data?.csrfToken || '';
+  csrfTokenCache = token;
+  csrfExpiryCache = token ? Date.now() + 30 * 60 * 1000 : null;
+  return token;
 }
 
 export function getCachedCsrfExpiry(): number | null {
-  return null;
+  return csrfExpiryCache;
+}
+
+export function clearCsrfToken(): void {
+  csrfTokenCache = null;
+  csrfExpiryCache = null;
+}
+
+export function withAuthHeader(token: string): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export function withJsonHeaders(extra?: Record<string, string>): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    ...(extra || {}),
+  };
+}
+
+export function isApiSuccess(response: ApiResponse<any> | null | undefined): boolean {
+  return !!response && response.ok === true;
+}
+
+export function extractApiError(response: ApiResponse<any> | null | undefined): string {
+  if (!response) return 'Unknown error';
+  return response.error || `Request failed with status ${response.status}`;
 }

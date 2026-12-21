@@ -6,14 +6,20 @@ interface EmailFieldProps {
   email: string;
   onEmailChange: (email: string) => void;
   onBlur?: () => void;
+  onFocus?: () => void;
   placeholder?: string;
+  enterKeyHint?: "next" | "done" | "go" | "send" | "search";
+  autoFocus?: boolean;
 }
 
 export default function EmailField({
   email,
   onEmailChange,
   onBlur,
+  onFocus,
   placeholder = "recipient@example.com",
+  enterKeyHint = "next",
+  autoFocus = false,
 }: EmailFieldProps) {
   const { isValidFormat, isCheckingMX, mxValid } = useEmailValidation(email);
 
@@ -22,8 +28,16 @@ export default function EmailField({
       <div className="relative flex items-center gap-2">
         <input
           type="email"
+          inputMode="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint={enterKeyHint}
+          autoFocus={autoFocus}
           value={email}
           onChange={(e) => onEmailChange(e.target.value)}
+          onFocus={onFocus}
           onBlur={onBlur}
           placeholder={placeholder}
           className={`flex-1 bg-gray-800 border rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 ${

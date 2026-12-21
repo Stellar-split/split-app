@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { truncateAddress } from "@stellar-split/sdk";
+import { usePresence } from "@/hooks/usePresence";
 
 interface Viewer {
   address: string;
@@ -14,17 +15,32 @@ interface Props {
 }
 
 const TTL_MS = 30_000;
-const POLL_MS = 10_000;
 
 export default function PresenceIndicators({ invoiceId, currentAddress }: Props) {
+  const { viewers: liveViewers, connected } = usePresence(invoiceId, currentAddress);
   const [viewers, setViewers] = useState<Viewer[]>([]);
 
   useEffect(() => {
-    if (!currentAddress) return;
+    if (!currentAddress) {
+      setViewers([]);
+      return;
+    }
 
-    // Register current viewer
+    // Prefer real-time presence data from the WebSocket hook; fall back to
+    // localStorage polling when the socket is not connected.
+    if (connected && liveViewers.length > 0) {
+      setViewers(
+        liveViewers.map((v) => ({
+          address: v.address,
+          timestamp: v.timestamp ?? Date.now(),
+        })),
+      );
+      return;
+    }
+
+    const key = `invoice-viewers-${invoiceId}`;
+
     const registerViewer = () => {
-      const key = `invoice-viewers-${invoiceId}`;
       const existing = JSON.parse(localStorage.getItem(key) || "[]") as Viewer[];
       const filtered = existing.filter((v) => Date.now() - v.timestamp < TTL_MS);
       const updated = [
@@ -34,9 +50,7 @@ export default function PresenceIndicators({ invoiceId, currentAddress }: Props)
       localStorage.setItem(key, JSON.stringify(updated));
     };
 
-    // Poll for viewers
     const pollViewers = () => {
-      const key = `invoice-viewers-${invoiceId}`;
       const stored = JSON.parse(localStorage.getItem(key) || "[]") as Viewer[];
       const active = stored.filter((v) => Date.now() - v.timestamp < TTL_MS);
       setViewers(active);
@@ -45,14 +59,14 @@ export default function PresenceIndicators({ invoiceId, currentAddress }: Props)
     registerViewer();
     pollViewers();
 
-    const registerInterval = setInterval(registerViewer, POLL_MS / 2);
-    const pollInterval = setInterval(pollViewers, POLL_MS);
+    const registerInterval = setInterval(registerViewer, 5_000);
+    const pollInterval = setInterval(pollViewers, 10_000);
 
     return () => {
       clearInterval(registerInterval);
       clearInterval(pollInterval);
     };
-  }, [invoiceId, currentAddress]);
+  }, [invoiceId, currentAddress, connected, liveViewers]);
 
   const displayViewers = viewers.slice(0, 5);
   const overflow = Math.max(0, viewers.length - 5);

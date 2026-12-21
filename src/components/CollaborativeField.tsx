@@ -65,6 +65,23 @@ export function CollaborativeField({ doc, field, label }: { doc: CollabDoc; fiel
   const editors = peers.filter((p) => p.editing === field);
   const id = `collab-${field}`;
   const fieldConflict = conflict?.field === field && conflict.winner !== doc.clientId ? conflict : null;
+  const remoteValue = String(values[field] ?? "");
+  const [draft, setDraft] = useState(remoteValue);
+  const [focused, setFocused] = useState(false);
+
+  // Adopt remote updates when the user is not actively typing, so incoming
+  // sync never clobbers in-progress local input.
+  useEffect(() => {
+    if (!focused) setDraft(remoteValue);
+  }, [remoteValue, focused]);
+
+  const commit = useCallback(
+    (next: string) => {
+      setDraft(next);
+      doc.set(field, next);
+    },
+    [doc, field],
+  );
 
   return (
     <div className="flex flex-col gap-1">
@@ -73,10 +90,17 @@ export function CollaborativeField({ doc, field, label }: { doc: CollabDoc; fiel
       </label>
       <input
         id={id}
-        value={String(values[field] ?? "")}
-        onChange={(e) => doc.set(field, e.target.value)}
-        onFocus={() => doc.setEditing(field)}
-        onBlur={() => doc.setEditing(null)}
+        value={draft}
+        onChange={(e) => commit(e.target.value)}
+        onFocus={() => {
+          setFocused(true);
+          doc.setEditing(field);
+        }}
+        onBlur={() => {
+          setFocused(false);
+          setDraft(remoteValue);
+          doc.setEditing(null);
+        }}
         aria-describedby={editors.length ? `${id}-editors` : undefined}
         className="rounded-lg border px-3 py-2"
         style={editors[0] ? { outline: `2px solid ${editors[0].color}` } : undefined}
