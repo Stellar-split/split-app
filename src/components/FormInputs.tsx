@@ -9,6 +9,12 @@ interface BaseFieldProps {
   error?: string;
   helperText?: string;
   required?: boolean;
+  /** Whether the field has been interacted with (blurred at least once). */
+  touched?: boolean;
+  /** Whether the field value has been modified from its initial value. */
+  dirty?: boolean;
+  /** Whether the current value passes all validation rules. */
+  valid?: boolean;
 }
 
 // ── Shared label / helper / error layout ─────────────────────────────────────
@@ -19,10 +25,15 @@ function FieldWrapper({
   required,
   error,
   helperText,
+  touched,
+  dirty,
+  valid,
   children,
 }: BaseFieldProps & { id: string; children: React.ReactNode }) {
+  const showError = !!error;
+  const showValid = !showError && valid === true && (touched === true || dirty === true);
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1" data-touched={touched} data-dirty={dirty} data-valid={valid}>
       <label
         htmlFor={id}
         className="text-sm font-medium text-gray-800 dark:text-gray-200 dark:text-gray-200"
@@ -35,9 +46,13 @@ function FieldWrapper({
         )}
       </label>
       {children}
-      {error ? (
+      {showError ? (
         <p id={`${id}-error`} className="text-xs text-red-400" role="alert">
           {error}
+        </p>
+      ) : showValid ? (
+        <p id={`${id}-valid`} className="text-xs text-green-400" role="status">
+          Looks good
         </p>
       ) : helperText ? (
         <p id={`${id}-helper`} className="text-xs text-gray-400">
@@ -51,8 +66,28 @@ function FieldWrapper({
 const inputBase =
   "w-full min-h-11 rounded-lg border bg-gray-800 px-4 py-2 text-sm text-gray-100 placeholder-gray-500 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-800 dark:text-gray-100";
 
-const borderClass = (error?: string) =>
-  error ? "border-red-500" : "border-gray-600 hover:border-gray-500";
+const borderClass = (error?: string, valid?: boolean, touched?: boolean, dirty?: boolean) =>
+  error
+    ? "border-red-500"
+    : valid === true && (touched === true || dirty === true)
+      ? "border-green-500"
+      : "border-gray-600 hover:border-gray-500";
+
+const describedBy = (
+  id: string,
+  error?: string,
+  helperText?: string,
+  valid?: boolean,
+  touched?: boolean,
+  dirty?: boolean,
+) =>
+  error
+    ? `${id}-error`
+    : valid === true && (touched === true || dirty === true)
+      ? `${id}-valid`
+      : helperText
+        ? `${id}-helper`
+        : undefined;
 
 // ── TextInput ─────────────────────────────────────────────────────────────────
 
@@ -69,19 +104,31 @@ export function TextInput({
   helperText,
   required,
   disabled,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: TextInputProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <input
         id={id}
         type="text"
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>
@@ -103,19 +150,31 @@ export function NumberInput({
   helperText,
   required,
   disabled,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: NumberInputProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <input
         id={id}
         type="number"
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>
@@ -137,18 +196,30 @@ export function Textarea({
   helperText,
   required,
   disabled,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: TextareaProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <textarea
         id={id}
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} min-h-24 resize-y ${borderClass(error)}`}
+        className={`${inputBase} min-h-24 resize-y ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>
@@ -172,18 +243,30 @@ export function Select({
   required,
   disabled,
   options,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: SelectProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <select
         id={id}
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       >
         {options.map((o) => (
@@ -211,10 +294,22 @@ export function DatePicker({
   helperText,
   required,
   disabled,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: DatePickerProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <input
         id={id}
         type="date"
@@ -222,9 +317,9 @@ export function DatePicker({
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>

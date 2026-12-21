@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import RichTextEditor from './RichTextEditor';
 
 export interface Invoice {
   id: string;
@@ -166,11 +167,11 @@ const InvoiceEditor: React.FC<InvoiceEditorProps> = ({ invoice, onSave, onCancel
 
       <div className="invoice-editor__field">
         <label htmlFor="description">Description</label>
-        <textarea
+        <RichTextEditor
           id="description"
           name="description"
           value={form.description}
-          onChange={(e) => handleChange('description', e.target.value)}
+          onChange={(value) => handleChange('description', value)}
         />
       </div>
 
