@@ -1,8 +1,18 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import WalletConnect from "@/components/WalletConnect";
 import { useI18n } from "@/components/I18nProvider";
+
+const WalletConnect = dynamic(() => import("@/components/WalletConnect"), {
+  ssr: false,
+  loading: () => (
+    <span
+      aria-hidden="true"
+      className="inline-flex items-center justify-center h-11 px-6 rounded-xl bg-gray-200 dark:bg-gray-800 animate-pulse"
+    />
+  ),
+});
 
 const FEATURES = [
   {

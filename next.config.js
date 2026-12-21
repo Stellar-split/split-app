@@ -20,12 +20,33 @@ const nextConfig = {
   // Gzip/Brotli-compress all server responses (HTML, JSON API payloads, etc.)
   // to cut payload size for slower / mobile connections.
   compress: true,
+  // Minify JavaScript with SWC (faster and smaller output than Terser).
+  swcMinify: true,
   // Serve build output (JS/CSS chunks) from a CDN when configured. Next.js
   // fingerprints these files with content hashes, so swapping the prefix on
   // deploy is automatic cache-busting / versioning — no manual query strings.
   assetPrefix: cdnAssetPrefix,
   experimental: {
     serverComponentsExternalPackages: ['@stellar/stellar-sdk', '@vercel/blob'],
+    // Rewrite barrel imports to direct per-module imports so unused exports
+    // can be tree-shaken out of the client bundle.
+    modularizeImports: {
+      'lucide-react': {
+        transform: 'lucide-react/dist/esm/icons/{{kebabCase member}}',
+      },
+      'qrcode.react': {
+        transform: 'qrcode.react/lib/{{member}}',
+      },
+    },
+    // Transpile and tree-shake heavy packages on demand instead of pulling
+    // the whole package into every chunk that touches them.
+    optimizePackageImports: [
+      'lucide-react',
+      'qrcode.react',
+      '@stellar/stellar-sdk',
+      'date-fns',
+      'lodash',
+    ],
   },
   images: {
     // Serve modern formats where the browser supports them; falls back
@@ -124,6 +145,42 @@ const nextConfig = {
       ...config.resolve.alias,
       '@apm-js-collab/tracing-hooks': false,
     };
+    if (!isServer) {
+      // Split the client bundle into framework, vendor and shared chunks so
+      // pages only download the code they actually need, and long-lived
+      // vendor chunks stay cached across deploys.
+      config.optimization = {
+        ...config.optimization,
+        splitChunks: {
+          chunks: 'all',
+          minSize: 20000,
+          maxSize: 244000,
+          minChunks: 1,
+          maxAsyncRequests: 30,
+          maxInitialRequests: 30,
+          cacheGroups: {
+            framework: {
+              name: 'framework',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler|next)[\\/]/,
+              priority: 40,
+              enforce: true,
+            },
+            vendor: {
+              name: 'vendor',
+              test: /[\\/]node_modules[\\/]/,
+              priority: 20,
+              reuseExistingChunk: true,
+            },
+            common: {
+              name: 'common',
+              minChunks: 2,
+              priority: 10,
+              reuseExistingChunk: true,
+            },
+          },
+        },
+      };
+    }
     return config;
   },
 };

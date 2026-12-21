@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import FocusTrap from "./FocusTrap";
 import { useToast } from "@/contexts/ToastContext";
+import { parseQRPayload, type ParsedQRPayload } from "@/lib/qrCodeScanner";
 
 // Lazy load QRCodeCanvas to satisfy client-side lazy-loading criteria
 const QRCodeCanvas = dynamic(
@@ -24,6 +25,132 @@ interface Props {
 export default function InvoiceShareQRModal({ open, invoiceId, invoiceTitle, totalAmount, onClose }: Props) {
   const toast = useToast();
   const canvasRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+
+  const stopScanning = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setScanning(false);
+  }, []);
+
+  // Release camera resources whenever the modal closes or unmounts
+  useEffect(() => {
+    if (!open) {
+      stopScanning();
+      setScanError(null);
+    }
+    return () => {
+      stopScanning();
+    };
+  }, [open, stopScanning]);
+
+  const handleScannedPayload = useCallback(
+    async (rawValue: string) => {
+      const parsed: ParsedQRPayload | null = parseQRPayload(rawValue);
+      if (!parsed) {
+        toast.error("Scanned QR code is not a valid invoice link.");
+        return;
+      }
+
+      stopScanning();
+
+      if (parsed.type === "invoice" && parsed.invoiceId) {
+        toast.success(`Opening invoice #${parsed.invoiceId}...`);
+        if (typeof window !== "undefined") {
+          window.location.assign(parsed.url);
+        }
+        return;
+      }
+
+      try {
+        await navigator.clipboard.writeText(parsed.url);
+        toast.success("Scanned link copied to clipboard!");
+      } catch {
+        toast.success(`Scanned link: ${parsed.url}`);
+      }
+    },
+    [stopScanning, toast]
+  );
+
+  const startScanning = useCallback(async () => {
+    setScanError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setScanError("Camera access is not supported in this browser.");
+      toast.error("Camera access is not supported in this browser.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setScanning(true);
+
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => undefined);
+      }
+
+      const detectorCtor =
+        typeof window !== "undefined"
+          ? (window as unknown as { BarcodeDetector?: new (opts?: { formats?: string[] }) => { detect: (src: CanvasImageSource) => Promise<Array<{ rawValue?: string }>> } }).BarcodeDetector
+          : undefined;
+
+      if (!detectorCtor) {
+        setScanError("QR detection is not supported in this browser.");
+        toast.error("QR detection is not supported in this browser.");
+        stopScanning();
+        return;
+      }
+
+      const detector = new detectorCtor({ formats: ["qr_code"] });
+
+      const tick = async () => {
+        const currentVideo = videoRef.current;
+        if (!currentVideo || !streamRef.current) return;
+        if (currentVideo.readyState === currentVideo.HAVE_ENOUGH_DATA) {
+          try {
+            const results = await detector.detect(currentVideo);
+            const rawValue = results.find((r) => typeof r.rawValue === "string" && r.rawValue.length > 0)?.rawValue;
+            if (rawValue) {
+              await handleScannedPayload(rawValue);
+              return;
+            }
+          } catch {
+            // Ignore transient detection errors and keep scanning
+          }
+        }
+        rafRef.current = requestAnimationFrame(() => {
+          void tick();
+        });
+      };
+
+      rafRef.current = requestAnimationFrame(() => {
+        void tick();
+      });
+    } catch (e) {
+      console.error(e);
+      setScanError("Unable to access the camera. Please check permissions.");
+      toast.error("Unable to access the camera. Please check permissions.");
+      stopScanning();
+    }
+  }, [handleScannedPayload, stopScanning, toast]);
 
   if (!open) return null;
 
@@ -139,7 +266,37 @@ export default function InvoiceShareQRModal({ open, invoiceId, invoiceTitle, tot
               >
                 Copy Link
               </button>
+
+              <button
+                type="button"
+                onClick={scanning ? stopScanning : startScanning}
+                className="w-full px-4 py-3 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm font-semibold text-gray-200 transition-colors border border-gray-700"
+              >
+                {scanning ? "Stop Scanning" : "Scan QR Code"}
+              </button>
             </div>
+
+            {(scanning || scanError) && (
+              <div className="w-full flex flex-col items-center gap-2">
+                <div
+                  className="relative w-full max-w-[264px] aspect-square rounded-xl overflow-hidden bg-black border border-gray-700"
+                  style={{ display: scanning ? "block" : "none" }}
+                >
+                  <video
+                    ref={videoRef}
+                    className="w-full h-full object-cover"
+                    muted
+                    playsInline
+                    aria-label="QR code scanner camera preview"
+                  />
+                </div>
+                {scanError && (
+                  <p role="alert" className="text-xs text-red-400 text-center">
+                    {scanError}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Footer */}
