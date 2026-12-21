@@ -24,7 +24,13 @@ const nextConfig = {
   // fingerprints these files with content hashes, so swapping the prefix on
   // deploy is automatic cache-busting / versioning — no manual query strings.
   assetPrefix: cdnAssetPrefix,
+  // Inline critical font CSS and preload fonts used by next/font, avoiding
+  // render-blocking font requests and layout shift on first paint.
+  optimizeFonts: true,
   experimental: {
+    // Preload fonts declared via next/font so they start downloading as soon
+    // as the document head is parsed.
+    optimizePackageImports: ['next/font'],
     serverComponentsExternalPackages: ['@stellar/stellar-sdk', '@vercel/blob'],
   },
   images: {
@@ -97,6 +103,24 @@ const nextConfig = {
         source: "/api/:path*",
         headers: [
           { key: "Cache-Control", value: "private, max-age=0, must-revalidate" },
+        ],
+      },
+      {
+        // CDN cache invalidation endpoint: never cache the purge trigger so
+        // each request reaches the origin and can evict stale edge entries.
+        source: "/api/cdn/invalidate",
+        headers: [
+          { key: "Cache-Control", value: "no-store, no-cache, must-revalidate" },
+          { key: "CDN-Cache-Control", value: "no-store" },
+        ],
+      },
+      {
+        // Font files are content-addressed by next/font; cache them for a year
+        // and allow cross-origin use from the CDN asset prefix.
+        source: "/_next/static/media/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+          { key: "Access-Control-Allow-Origin", value: "*" },
         ],
       },
     ];
