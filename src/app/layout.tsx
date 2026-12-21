@@ -27,6 +27,7 @@ import WalletSecurityCenter from "@/components/security/WalletSecurityCenter";
 import { getNonce } from "@/lib/csp";
 import TransitionProvider from "@/components/layout/TransitionProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
+import SafeAreaProvider from "@/components/layout/SafeAreaProvider";
 
 const themeBootstrap = `
 (function () {
@@ -106,6 +107,7 @@ export const viewport: Viewport = {
   themeColor: "#0B1628",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -124,6 +126,7 @@ export default function RootLayout({
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: accessibilityBootstrap }} />
       </head>
       <body suppressHydrationWarning className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white antialiased overflow-x-hidden">
+        <SafeAreaProvider />
         <QueryProvider>
           <ThemeProvider>
             <AccessibilityProvider>

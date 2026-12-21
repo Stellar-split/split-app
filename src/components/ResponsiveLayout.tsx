@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useBreakpoint, useSwipe } from "@/hooks/useResponsive";
+import { useSafeArea } from "@/hooks/useSafeArea";
 
 export interface NavItem {
   href: string;
@@ -17,6 +18,7 @@ export interface NavItem {
  */
 export default function ResponsiveLayout({ nav, title, children }: { nav: NavItem[]; title: string; children: ReactNode }) {
   const { isDesktop } = useBreakpoint();
+  const safeArea = useSafeArea();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const swipe = useSwipe({
     onSwipe: (dir) => {
@@ -51,8 +53,20 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
   }
 
   return (
-    <div className="flex min-h-screen flex-col" data-layout="mobile" {...swipe}>
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3">
+    <div
+      className="flex min-h-screen flex-col"
+      data-layout="mobile"
+      data-safe-area={safeArea.supported ? "supported" : "unsupported"}
+      style={{
+        paddingLeft: safeArea.insets.left,
+        paddingRight: safeArea.insets.right,
+      }}
+      {...swipe}
+    >
+      <header
+        className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3"
+        style={{ paddingTop: safeArea.insets.top }}
+      >
         <button
           type="button"
           aria-label="Open menu"
@@ -80,8 +94,23 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
           </nav>
         </div>
       )}
-      <main className="flex-1 px-4 py-4 pb-20">{children}</main>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 pb-[env(safe-area-inset-bottom)]">
+      <main
+        className="flex-1 px-4 py-4"
+        style={{
+          paddingBottom: `calc(5rem + ${safeArea.insets.bottom})`,
+        }}
+      >
+        {children}
+      </main>
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"
+        style={{
+          paddingBottom: safeArea.insets.bottom,
+          paddingLeft: safeArea.insets.left,
+          paddingRight: safeArea.insets.right,
+        }}
+      >
         <ul className="flex justify-around">
           {nav.slice(0, 4).map((item) => (
             <li key={item.href}>

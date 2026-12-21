@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Invoice } from "@stellar-split/sdk";
+import { useVoiceInput } from "@/hooks/useVoiceInput";
 
 function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -87,6 +88,35 @@ export default function GlobalSearch({ invoices, publicKey }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
+  const {
+    isListening,
+    transcript,
+    error: voiceError,
+    isSupported: voiceSupported,
+    startListening,
+    stopListening,
+    reset: resetVoice,
+  } = useVoiceInput();
+
+  // Populate the query with recognized speech as it arrives
+  useEffect(() => {
+    if (transcript) setQuery(transcript);
+  }, [transcript]);
+
+  // Clear stale voice state when the modal closes
+  useEffect(() => {
+    if (!open) resetVoice();
+  }, [open, resetVoice]);
+
+  const toggleVoice = useCallback(() => {
+    if (isListening) {
+      stopListening();
+    } else {
+      resetVoice();
+      startListening();
+    }
+  }, [isListening, startListening, stopListening, resetVoice]);
+
   useEffect(() => {
     if (!publicKey || invoices.length > 0) return;
 
@@ -138,7 +168,8 @@ export default function GlobalSearch({ invoices, publicKey }: Props) {
   const closeSearch = useCallback(() => {
     setOpen(false);
     setQuery("");
-  }, []);
+    resetVoice();
+  }, [resetVoice]);
 
   // Cmd/Ctrl+K shortcut
   useEffect(() => {
@@ -219,7 +250,7 @@ export default function GlobalSearch({ invoices, publicKey }: Props) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Search invoices, IDs, addresses…"
+                placeholder={isListening ? "Listening…" : "Search invoices, IDs, addresses…"}
                 className="flex-1 bg-transparent text-white placeholder:text-slate-500 text-sm outline-none"
                 aria-label="Search"
                 role="combobox"
@@ -228,6 +259,33 @@ export default function GlobalSearch({ invoices, publicKey }: Props) {
                 aria-controls="search-results"
                 aria-activedescendant={items[activeIndex] ? `search-item-${activeIndex}` : undefined}
               />
+              <button
+                type="button"
+                onClick={toggleVoice}
+                disabled={!voiceSupported}
+                aria-label={isListening ? "Stop voice input" : "Start voice input"}
+                aria-pressed={isListening}
+                title={
+                  !voiceSupported
+                    ? "Voice input is not supported in this browser"
+                    : isListening
+                      ? "Stop voice input"
+                      : "Search by voice"
+                }
+                className={`shrink-0 flex items-center justify-center h-7 w-7 rounded-md transition-colors ${
+                  isListening
+                    ? "bg-red-500/20 text-red-400 animate-pulse"
+                    : voiceSupported
+                      ? "text-slate-400 hover:text-white hover:bg-white/[0.06]"
+                      : "text-slate-600 cursor-not-allowed"
+                }`}
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="6" y="1.5" width="4" height="8" rx="2" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M3.5 7.5a4.5 4.5 0 009 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  <path d="M8 12v2.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
               <kbd
                 onClick={closeSearch}
                 className="text-xs text-slate-500 bg-white/[0.06] px-1.5 py-0.5 rounded font-mono cursor-pointer hover:bg-white/[0.1]"
@@ -235,6 +293,22 @@ export default function GlobalSearch({ invoices, publicKey }: Props) {
                 Esc
               </kbd>
             </div>
+
+            {/* Voice input status / errors */}
+            {voiceError && (
+              <div
+                role="alert"
+                className="px-4 py-2 border-b border-white/[0.04] text-xs text-red-400 bg-red-500/[0.06]"
+              >
+                {voiceError}
+              </div>
+            )}
+            {isListening && (
+              <div className="px-4 py-2 border-b border-white/[0.04] text-xs text-red-400 flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
+                Listening… speak now
+              </div>
+            )}
 
             {/* Toggle */}
             {publicKey && (
