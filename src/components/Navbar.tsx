@@ -11,6 +11,7 @@ import NetworkStatus from "@/components/NetworkStatus";
 import NetworkSelector from "@/components/NetworkSelector";
 import GlobalSearch from "@/components/GlobalSearch";
 import MobileSidebar from "@/components/layout/MobileSidebar";
+import MobileBottomNav from "@/components/layout/MobileBottomNav";
 import Breadcrumb from "@/components/Breadcrumb";
 import HelpTooltip from "@/components/HelpTooltip";
 import { useWalletContext } from "@/contexts/WalletContext";
@@ -38,6 +39,7 @@ export default function Navbar() {
   });
   const pathname = usePathname();
   const hamburgerRef = useRef<HTMLButtonElement>(null);
+  const lastPathnameRef = useRef<string | null>(null);
 
   useEffect(() => {
     const handleResize = () => {
@@ -49,6 +51,14 @@ export default function Navbar() {
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+
+  // Close the drawer on route changes so navigation state stays in sync
+  useEffect(() => {
+    if (lastPathnameRef.current !== null && lastPathnameRef.current !== pathname) {
+      setSidebarOpen(false);
+    }
+    lastPathnameRef.current = pathname;
+  }, [pathname]);
 
   const isActive = (href: string) =>
     href === "/"
@@ -176,6 +186,16 @@ export default function Navbar() {
         onClose={() => setSidebarOpen(false)}
         triggerRef={hamburgerRef}
       />
+
+      {/* Bottom navigation bar for mobile viewports */}
+      {isMobile && (
+        <MobileBottomNav
+          links={NAV_LINKS}
+          pathname={pathname}
+          onOpenMenu={() => setSidebarOpen(true)}
+          menuOpen={sidebarOpen}
+        />
+      )}
     </>
   );
 }

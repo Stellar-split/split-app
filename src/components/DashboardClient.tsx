@@ -119,12 +119,15 @@ export default function DashboardClient() {
     [router, pathname, searchParams],
   );
 
-  const togglePresetFilter = (preset: DashboardPresetId) => {
-    const next = statuses.includes(preset)
-      ? statuses.filter((s) => s !== preset)
-      : [...statuses, preset];
-    pushParams({ status: next.join(",") });
-  };
+  const togglePresetFilter = useCallback(
+    (preset: DashboardPresetId) => {
+      const next = statuses.includes(preset)
+        ? statuses.filter((s) => s !== preset)
+        : [...statuses, preset];
+      pushParams({ status: next.join(",") });
+    },
+    [statuses, pushParams],
+  );
 
   const selectedStatuses = useMemo<InvoiceStatusFilter[]>(() => {
     const raw = searchParams.get("display");
@@ -136,27 +139,33 @@ export default function DashboardClient() {
       );
   }, [searchParams]);
 
-  const toggleStatus = (status: InvoiceStatusFilter) => {
-    const next = selectedStatuses.includes(status)
-      ? selectedStatuses.filter((s) => s !== status)
-      : [...selectedStatuses, status];
-    pushParams({ display: next.join(",") });
-  };
+  const toggleStatus = useCallback(
+    (status: InvoiceStatusFilter) => {
+      const next = selectedStatuses.includes(status)
+        ? selectedStatuses.filter((s) => s !== status)
+        : [...selectedStatuses, status];
+      pushParams({ display: next.join(",") });
+    },
+    [selectedStatuses, pushParams],
+  );
 
   const displayStatuses = selectedStatuses;
 
-  const toggleDisplayStatus = (status: InvoiceStatusFilter) => {
-    const next = displayStatuses.includes(status)
-      ? displayStatuses.filter((s) => s !== status)
-      : [...displayStatuses, status];
-    pushParams({ display: next.join(",") });
-  };
+  const toggleDisplayStatus = useCallback(
+    (status: InvoiceStatusFilter) => {
+      const next = displayStatuses.includes(status)
+        ? displayStatuses.filter((s) => s !== status)
+        : [...displayStatuses, status];
+      pushParams({ display: next.join(",") });
+    },
+    [displayStatuses, pushParams],
+  );
 
-  const clearFilters = () => {
+  const clearFilters = useCallback(() => {
     router.replace(pathname, { scroll: false });
     setSearchValue("");
     setNumericResult(null);
-  };
+  }, [router, pathname]);
 
 
   // Lifecycle display-status chips (separate URL param so it never clashes
@@ -185,16 +194,19 @@ export default function DashboardClient() {
     [statuses, selectedStatuses, sort, dateFrom, dateTo, tag],
   );
 
-  const applyFilterPreset = (filters: Record<string, string>) => {
-    const sp = new URLSearchParams();
-    for (const [k, v] of Object.entries(filters)) {
-      if (v) sp.set(k, v);
-    }
-    const qs = sp.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  };
+  const applyFilterPreset = useCallback(
+    (filters: Record<string, string>) => {
+      const sp = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v) sp.set(k, v);
+      }
+      const qs = sp.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [router, pathname],
+  );
 
-  const handleBulkArchive = async () => {
+  const handleBulkArchive = useCallback(async () => {
     try {
       const response = await apiFetch("/api/invoices/bulk", {
         method: "PATCH",
@@ -212,9 +224,9 @@ export default function DashboardClient() {
     } catch (error) {
       console.error("Bulk archive failed:", error);
     }
-  };
+  }, [selectedIds, deselectAll]);
 
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = useCallback(async () => {
     try {
       const response = await apiFetch("/api/invoices/bulk", {
         method: "PATCH",
@@ -231,7 +243,7 @@ export default function DashboardClient() {
     } catch (error) {
       console.error("Bulk delete failed:", error);
     }
-  };
+  }, [selectedIds, deselectAll]);
 
   // ── Data fetching ───────────────────────────────────────────────────────────
 
@@ -329,32 +341,41 @@ export default function DashboardClient() {
     return { totalActive: active, totalValueLocked: tvl, totalReleased: released };
   }, [invoices]);
 
-  const pendingInvoices = invoices.filter((inv) => inv.status === "Pending");
-  const selectedInvoices = invoices.filter((inv) => selected.has(inv.id));
+  const pendingInvoices = useMemo(
+    () => invoices.filter((inv) => inv.status === "Pending"),
+    [invoices],
+  );
+  const selectedInvoices = useMemo(
+    () => invoices.filter((inv) => selected.has(inv.id)),
+    [invoices, selected],
+  );
 
-  const toggleSelect = (id: string) => {
+  const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
-  };
-  const exitMultiSelect = () => { setMultiSelect(false); setSelected(new Set()); };
+  }, []);
+  const exitMultiSelect = useCallback(() => {
+    setMultiSelect(false);
+    setSelected(new Set());
+  }, []);
 
-  const toggleReminderSelect = (id: string) => {
+  const toggleReminderSelect = useCallback((id: string) => {
     setReminderSelected((prev) => {
       const next = new Set(prev);
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
-  };
-  const exitReminderSelect = () => {
+  }, []);
+  const exitReminderSelect = useCallback(() => {
     setReminderSelect(false);
     setReminderSelected(new Set());
     setShowReminderPicker(false);
     setReminderDateTime("");
     setBulkReminderResults(null);
-  };
+  }, []);
 
   // Stable reference so memoized InvoiceCards in compare mode don't all
   // re-render just because this handler would otherwise be a fresh closure
@@ -371,19 +392,19 @@ export default function DashboardClient() {
     });
   }, []);
 
-  const exitCompareMode = () => {
+  const exitCompareMode = useCallback(() => {
     setCompareMode(false);
     setCompareSelected(new Set());
-  };
+  }, []);
 
-  const handleCompare = () => {
+  const handleCompare = useCallback(() => {
     if (compareSelected.size >= 2 && compareSelected.size <= 10) {
       const query = new URLSearchParams({ ids: Array.from(compareSelected).join(",") });
       router.push(`/invoice/compare?${query.toString()}`);
     }
-  };
+  }, [compareSelected, router]);
 
-  const handleScheduleBulkReminders = () => {
+  const handleScheduleBulkReminders = useCallback(() => {
     if (!reminderDateTime || reminderSelected.size === 0) return;
     const results = setBulkReminders(
       Array.from(reminderSelected),
@@ -393,7 +414,7 @@ export default function DashboardClient() {
     setReminderSelected(new Set());
     setShowReminderPicker(false);
     setReminderDateTime("");
-  };
+  }, [reminderDateTime, reminderSelected]);
 
   // ── Error state ─────────────────────────────────────────────────────────────
 
@@ -403,7 +424,7 @@ export default function DashboardClient() {
 
   // ── Filter / sort controls (shared between sticky bar and drawer) ──────────
 
-  const filterControls = (
+  const filterControls = useMemo(() => (
     <div className="flex flex-col gap-4">
       {/* Status chips */}
       <div>
@@ -482,6 +503,38 @@ export default function DashboardClient() {
         </button>
       )}
     </div>
+  ), [
+    statuses,
+    presetCounts,
+    dateFrom,
+    dateTo,
+    sort,
+    isFiltered,
+    togglePresetFilter,
+    pushParams,
+    clearFilters,
+  ]);
+
+  const handleSelectAllVisible = useCallback(() => {
+    selectAll(visibleInvoices.map((inv) => inv.id));
+  }, [selectAll, visibleInvoices]);
+
+  const handleBulkTag = useCallback(() => {
+    // TODO: Implement tagging dialog
+  }, []);
+
+  // Stable row action renderer for the memoized InvoiceTable so it doesn't
+  // receive a fresh closure on every DashboardClient render.
+  const renderTableRowAction = useCallback(
+    (inv: Invoice) => (
+      <Link
+        href={`/invoice/${inv.id}`}
+        className="inline-flex items-center px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 hover:text-indigo-200 text-xs font-semibold transition-colors"
+      >
+        View →
+      </Link>
+    ),
+    [],
   );
 
   // ── Render ──────────────────────────────────────────────────────────────────
@@ -774,14 +827,7 @@ export default function DashboardClient() {
             invoices={visibleInvoices}
             displayNumbers={tableDisplayNumbers}
             tagsByInvoice={tagsByInvoice}
-            rowAction={(inv) => (
-              <Link
-                href={`/invoice/${inv.id}`}
-                className="inline-flex items-center px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 hover:text-indigo-200 text-xs font-semibold transition-colors"
-              >
-                View →
-              </Link>
-            )}
+            rowAction={renderTableRowAction}
           />
         ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -794,9 +840,11 @@ export default function DashboardClient() {
             const isCompareSelected = compareSelected.has(inv.id);
             const isMultiSelectable = isSelecting;
             const isMultiSelected = isBulkSelected(inv.id);
+            const displayNumber = getOrAssignDisplayNumber(inv.id);
+            const invoiceTags = tagsByInvoice[inv.id] ?? [];
 
             const card = (
-              <InvoiceCard invoice={inv} displayNumber={getOrAssignDisplayNumber(inv.id)} />
+              <InvoiceCard invoice={inv} displayNumber={displayNumber} />
             );
 
             if (isSelectable) {
@@ -848,8 +896,8 @@ export default function DashboardClient() {
                       )}
                       <InvoiceCard
                         invoice={inv}
-                        displayNumber={getOrAssignDisplayNumber(inv.id)}
-                        tags={tagsByInvoice[inv.id] ?? []}
+                        displayNumber={displayNumber}
+                        tags={invoiceTags}
                       />
                     </div>
                   </button>
@@ -874,8 +922,8 @@ export default function DashboardClient() {
                       )}
                       <InvoiceCard
                         invoice={inv}
-                        displayNumber={getOrAssignDisplayNumber(inv.id)}
-                        tags={tagsByInvoice[inv.id] ?? []}
+                        displayNumber={displayNumber}
+                        tags={invoiceTags}
                       />
                     </div>
                   </button>
@@ -904,8 +952,8 @@ export default function DashboardClient() {
                       )}
                       <InvoiceCard
                         invoice={inv}
-                        displayNumber={getOrAssignDisplayNumber(inv.id)}
-                        tags={tagsByInvoice[inv.id] ?? []}
+                        displayNumber={displayNumber}
+                        tags={invoiceTags}
                       />
                     </div>
                   </button>
@@ -935,8 +983,8 @@ export default function DashboardClient() {
                   >
                     <InvoiceCard
                       invoice={inv}
-                      displayNumber={getOrAssignDisplayNumber(inv.id)}
-                      tags={tagsByInvoice[inv.id] ?? []}
+                      displayNumber={displayNumber}
+                      tags={invoiceTags}
                       isComparing={compareMode}
                       isChecked={isCompareSelected}
                       onCompareToggle={toggleCompareSelect}
@@ -951,8 +999,8 @@ export default function DashboardClient() {
                     />
                     <InvoiceCard
                       invoice={inv}
-                      displayNumber={getOrAssignDisplayNumber(inv.id)}
-                      tags={tagsByInvoice[inv.id] ?? []}
+                      displayNumber={displayNumber}
+                      tags={invoiceTags}
                       onShareQR={() => setShareQRInvoiceId(inv.id)}
                     />
                   </div>
@@ -1025,13 +1073,11 @@ export default function DashboardClient() {
           selectedCount={selectedCount}
           selectedIds={selectedIds}
           totalVisible={visibleInvoices.length}
-          onSelectAll={() => selectAll(visibleInvoices.map(inv => inv.id))}
+          onSelectAll={handleSelectAllVisible}
           onDeselectAll={deselectAll}
           onArchive={handleBulkArchive}
           onDelete={handleBulkDelete}
-          onTag={() => {
-            // TODO: Implement tagging dialog
-          }}
+          onTag={handleBulkTag}
         />
       )}
 

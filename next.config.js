@@ -1,5 +1,9 @@
+// Bundle analysis: run `ANALYZE=true npm run build` to open the analyzer
+// dashboard and emit detailed size reports for the client/server bundles.
 const withBundleAnalyzer = require('@next/bundle-analyzer')({
   enabled: process.env.ANALYZE === 'true',
+  openAnalyzer: process.env.ANALYZE === 'true',
+  analyzerMode: process.env.ANALYZE === 'true' ? 'server' : 'disabled',
 });
 const { withSentryConfig } = require('@sentry/nextjs');
 const withPWA = require('@ducanh2912/next-pwa').default({
@@ -29,8 +33,15 @@ const nextConfig = {
   },
   images: {
     // Serve modern formats where the browser supports them; falls back
-    // automatically for browsers that don't.
-    formats: ["image/webp"],
+    // automatically for browsers that don't. AVIF is tried first for the
+    // best compression, then WebP, then the original format.
+    formats: ['image/avif', 'image/webp'],
+    // Responsive breakpoints used to generate srcset candidates for
+    // next/image so devices only download an appropriately sized image.
+    deviceSizes: [320, 420, 640, 768, 1024, 1280, 1536, 1920, 2048, 3840],
+    imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
+    // Keep optimized images cached for 60 days on the CDN.
+    minimumCacheTTL: 60 * 60 * 24 * 60,
     // Recipient avatars fall back to Gravatar; served unoptimized so no image
     // requests are proxied through the Next.js optimizer.
     remotePatterns: [

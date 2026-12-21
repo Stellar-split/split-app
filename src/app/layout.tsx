@@ -27,6 +27,7 @@ import WalletSecurityCenter from "@/components/security/WalletSecurityCenter";
 import { getNonce } from "@/lib/csp";
 import TransitionProvider from "@/components/layout/TransitionProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
+import MobileNavigation from "@/components/mobile/MobileNavigation";
 
 const themeBootstrap = `
 (function () {
@@ -134,10 +135,15 @@ export default function RootLayout({
                       <UserPreferencesProvider>
                       {!isEmbed && <SkipNavLink />}
                     {!isEmbed && <Navbar />}
+                    {!isEmbed && <MobileNavigation />}
                     {!isEmbed && <SimulationBanner />}
                     {!isEmbed && <UpgradeBanner />}
                     <ErrorBoundary>
-                      {isEmbed ? children : <main id="main-content" tabIndex={-1}>{children}</main>}
+                      {isEmbed ? children : (
+                        <main id="main-content" tabIndex={-1} className="pb-20 md:pb-0">
+                          {children}
+                        </main>
+                      )}
                     </ErrorBoundary>
                     {!isEmbed && (
                       <footer className="border-t border-gray-200 dark:border-gray-800 mt-16 py-6 px-4 sm:px-6">

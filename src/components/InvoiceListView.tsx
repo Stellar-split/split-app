@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 
 export interface Invoice {
   id: string;
@@ -36,8 +36,9 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [page, setPage] = useState(1);
 
+  const normalizedQuery = useMemo(() => search.trim().toLowerCase(), [search]);
+
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
     return invoices.filter((invoice) => {
       if (statusFilter !== 'all' && invoice.status !== statusFilter) {
         return false;
@@ -48,15 +49,15 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
       if (dateTo && invoice.date > dateTo) {
         return false;
       }
-      if (query) {
+      if (normalizedQuery) {
         const haystack = `${invoice.id} ${invoice.recipient}`.toLowerCase();
-        if (!haystack.includes(query)) {
+        if (!haystack.includes(normalizedQuery)) {
           return false;
         }
       }
       return true;
     });
-  }, [invoices, search, statusFilter, dateFrom, dateTo]);
+  }, [invoices, normalizedQuery, statusFilter, dateFrom, dateTo]);
 
   const sorted = useMemo(() => {
     const copy = [...filtered];
@@ -72,25 +73,87 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
     return copy;
   }, [filtered, sortKey, sortDirection]);
 
-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const startIndex = (currentPage - 1) * pageSize;
-  const pageItems = sorted.slice(startIndex, startIndex + pageSize);
+  const pagination = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+    const currentPage = Math.min(page, totalPages);
+    const startIndex = (currentPage - 1) * pageSize;
+    return {
+      totalPages,
+      currentPage,
+      pageItems: sorted.slice(startIndex, startIndex + pageSize),
+    };
+  }, [sorted, page, pageSize]);
 
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortKey(key);
-      setSortDirection('asc');
-    }
+  const { totalPages, currentPage, pageItems } = pagination;
+
+  const handleSort = useCallback(
+    (key: SortKey) => {
+      if (sortKey === key) {
+        setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+      } else {
+        setSortKey(key);
+        setSortDirection('asc');
+      }
+      setPage(1);
+    },
+    [sortKey]
+  );
+
+  const sortIndicator = useCallback(
+    (key: SortKey) => {
+      if (sortKey !== key) return '';
+      return sortDirection === 'asc' ? ' \u2191' : ' \u2193';
+    },
+    [sortKey, sortDirection]
+  );
+
+  const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setSearch(e.target.value);
     setPage(1);
-  };
+  }, []);
 
-  const sortIndicator = (key: SortKey) => {
-    if (sortKey !== key) return '';
-    return sortDirection === 'asc' ? ' \u2191' : ' \u2193';
-  };
+  const handleStatusChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
+    setStatusFilter(e.target.value as Invoice['status'] | 'all');
+    setPage(1);
+  }, []);
+
+  const handleDateFromChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setDateFrom(e.target.value);
+    setPage(1);
+  }, []);
+
+  const handleDateToChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setDateTo(e.target.value);
+    setPage(1);
+  }, []);
+
+  const handlePreviousPage = useCallback(() => {
+    setPage((p) => Math.max(1, p - 1));
+  }, []);
+
+  const handleNextPage = useCallback(() => {
+    setPage((p) => Math.min(totalPages, p + 1));
+  }, [totalPages]);
+
+  const handleSortById = useCallback(() => handleSort('id'), [handleSort]);
+  const handleSortByRecipient = useCallback(() => handleSort('recipient'), [handleSort]);
+  const handleSortByAmount = useCallback(() => handleSort('amount'), [handleSort]);
+  const handleSortByStatus = useCallback(() => handleSort('status'), [handleSort]);
+  const handleSortByDate = useCallback(() => handleSort('date'), [handleSort]);
+
+  const rows = useMemo(
+    () =>
+      pageItems.map((invoice) => (
+        <tr key={invoice.id}>
+          <td>{invoice.id}</td>
+          <td>{invoice.recipient}</td>
+          <td>{invoice.amount.toFixed(2)}</td>
+          <td>{invoice.status}</td>
+          <td>{invoice.date}</td>
+        </tr>
+      )),
+    [pageItems]
+  );
 
   return (
     <div className="invoice-list-view">
@@ -100,18 +163,12 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
           placeholder="Search by ID or recipient"
           aria-label="Search invoices"
           value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
+          onChange={handleSearchChange}
         />
         <select
           aria-label="Filter by status"
           value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value as Invoice['status'] | 'all');
-            setPage(1);
-          }}
+          onChange={handleStatusChange}
         >
           {STATUS_OPTIONS.map((status) => (
             <option key={status} value={status}>
@@ -123,19 +180,13 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
           type="date"
           aria-label="From date"
           value={dateFrom}
-          onChange={(e) => {
-            setDateFrom(e.target.value);
-            setPage(1);
-          }}
+          onChange={handleDateFromChange}
         />
         <input
           type="date"
           aria-label="To date"
           value={dateTo}
-          onChange={(e) => {
-            setDateTo(e.target.value);
-            setPage(1);
-          }}
+          onChange={handleDateToChange}
         />
       </div>
 
@@ -143,27 +194,27 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
         <thead>
           <tr>
             <th>
-              <button type="button" onClick={() => handleSort('id')}>
+              <button type="button" onClick={handleSortById}>
                 ID{sortIndicator('id')}
               </button>
             </th>
             <th>
-              <button type="button" onClick={() => handleSort('recipient')}>
+              <button type="button" onClick={handleSortByRecipient}>
                 Recipient{sortIndicator('recipient')}
               </button>
             </th>
             <th>
-              <button type="button" onClick={() => handleSort('amount')}>
+              <button type="button" onClick={handleSortByAmount}>
                 Amount{sortIndicator('amount')}
               </button>
             </th>
             <th>
-              <button type="button" onClick={() => handleSort('status')}>
+              <button type="button" onClick={handleSortByStatus}>
                 Status{sortIndicator('status')}
               </button>
             </th>
             <th>
-              <button type="button" onClick={() => handleSort('date')}>
+              <button type="button" onClick={handleSortByDate}>
                 Date{sortIndicator('date')}
               </button>
             </th>
@@ -175,15 +226,7 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
               <td colSpan={5}>No invoices found</td>
             </tr>
           ) : (
-            pageItems.map((invoice) => (
-              <tr key={invoice.id}>
-                <td>{invoice.id}</td>
-                <td>{invoice.recipient}</td>
-                <td>{invoice.amount.toFixed(2)}</td>
-                <td>{invoice.status}</td>
-                <td>{invoice.date}</td>
-              </tr>
-            ))
+            rows
           )}
         </tbody>
       </table>
@@ -192,7 +235,7 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
         <button
           type="button"
           disabled={currentPage <= 1}
-          onClick={() => setPage((p) => Math.max(1, p - 1))}
+          onClick={handlePreviousPage}
         >
           Previous
         </button>
@@ -202,7 +245,7 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
         <button
           type="button"
           disabled={currentPage >= totalPages}
-          onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          onClick={handleNextPage}
         >
           Next
         </button>
