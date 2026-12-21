@@ -164,7 +164,22 @@ export default function RootLayout({
         <Script id="register-sw" strategy="afterInteractive" nonce={nonce}>
           {`if ("serviceWorker" in navigator) {
             window.addEventListener("load", function () {
-              navigator.serviceWorker.register("/sw.js");
+              navigator.serviceWorker
+                .register("/sw.js", { scope: "/" })
+                .then(function (registration) {
+                  registration.addEventListener("updatefound", function () {
+                    var installing = registration.installing;
+                    if (!installing) return;
+                    installing.addEventListener("statechange", function () {
+                      if (installing.state === "installed" && navigator.serviceWorker.controller) {
+                        window.dispatchEvent(new CustomEvent("sw:update-available"));
+                      }
+                    });
+                  });
+                })
+                .catch(function (error) {
+                  console.warn("Service worker registration failed:", error);
+                });
             });
           }`}
         </Script>

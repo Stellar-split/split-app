@@ -2,6 +2,8 @@
 
 import { useState, type ReactNode } from "react";
 import { useBreakpoint, useSwipe } from "@/hooks/useResponsive";
+import { useMobileDetection } from "@/hooks/useMobileDetection";
+import { useOrientation } from "@/hooks/useOrientation";
 
 export interface NavItem {
   href: string;
@@ -17,6 +19,8 @@ export interface NavItem {
  */
 export default function ResponsiveLayout({ nav, title, children }: { nav: NavItem[]; title: string; children: ReactNode }) {
   const { isDesktop } = useBreakpoint();
+  const { deviceType, isMobile, isTablet, viewport } = useMobileDetection();
+  const { orientation, isLandscape, rotation } = useOrientation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const swipe = useSwipe({
     onSwipe: (dir) => {
@@ -25,6 +29,15 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
       if (dir === "left") setDrawerOpen(false);
     },
   });
+
+  const shellProps = {
+    "data-device": deviceType,
+    "data-orientation": orientation,
+    "data-rotation": rotation,
+    "data-viewport-width": viewport.width,
+    "data-viewport-height": viewport.height,
+    style: { transition: "width 200ms ease, height 200ms ease, padding 200ms ease" },
+  } as const;
 
   const links = (
     <ul className="flex flex-col gap-1">
@@ -41,17 +54,23 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
 
   if (isDesktop) {
     return (
-      <div className="flex min-h-screen" data-layout="desktop">
+      <div className="flex min-h-screen" data-layout="desktop" {...shellProps}>
         <nav aria-label="Main" className="w-60 shrink-0 border-r border-gray-200 dark:border-gray-700 p-4">
           {links}
         </nav>
-        <main className="flex-1 p-6">{children}</main>
+        <main className={`flex-1 ${isLandscape ? "p-6" : "p-4"}`}>{children}</main>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col" data-layout="mobile" {...swipe}>
+    <div
+      className={`flex min-h-screen flex-col ${isLandscape ? "landscape" : "portrait"}`}
+      data-layout={isTablet ? "tablet" : "mobile"}
+      data-mobile={isMobile}
+      {...shellProps}
+      {...swipe}
+    >
       <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3">
         <button
           type="button"
@@ -80,7 +99,7 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
           </nav>
         </div>
       )}
-      <main className="flex-1 px-4 py-4 pb-20">{children}</main>
+      <main className={`flex-1 pb-20 ${isLandscape ? "px-6 py-2" : "px-4 py-4"}`}>{children}</main>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 pb-[env(safe-area-inset-bottom)]">
         <ul className="flex justify-around">
           {nav.slice(0, 4).map((item) => (

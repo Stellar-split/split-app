@@ -18,11 +18,19 @@ export default function OfflineBanner() {
     setOffline(!navigator.onLine);
     const handleOnline = () => setOffline(false);
     const handleOffline = () => setOffline(true);
+    const handleSwOfflineState = (event: Event) => {
+      const detail = (event as CustomEvent<{ offline?: boolean }>).detail;
+      if (detail && typeof detail.offline === "boolean") {
+        setOffline(detail.offline);
+      }
+    };
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("sw-offline-state", handleSwOfflineState);
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("sw-offline-state", handleSwOfflineState);
     };
   }, []);
 
@@ -60,6 +68,7 @@ export default function OfflineBanner() {
     <div
       role="alert"
       aria-live="assertive"
+      data-testid="offline-banner"
       className="fixed top-0 inset-x-0 z-50 bg-yellow-500 text-yellow-950 text-sm font-medium text-center py-2 px-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
     >
       {offline && (
