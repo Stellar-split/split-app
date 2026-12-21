@@ -4,6 +4,8 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 const { withSentryConfig } = require('@sentry/nextjs');
 const withPWA = require('@ducanh2912/next-pwa').default({
   dest: 'public',
+  // Pages that are not cached show public/offline.html instead of the browser's error.
+  fallbacks: { document: '/offline.html' },
   disable: process.env.NODE_ENV === 'development',
 });
 
