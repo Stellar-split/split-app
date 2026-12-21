@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useBreakpoint, useSwipe } from "@/hooks/useResponsive";
+import Sidebar from "@/components/Sidebar";
 
 export interface NavItem {
   href: string;
@@ -18,6 +19,7 @@ export interface NavItem {
 export default function ResponsiveLayout({ nav, title, children }: { nav: NavItem[]; title: string; children: ReactNode }) {
   const { isDesktop } = useBreakpoint();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const swipe = useSwipe({
     onSwipe: (dir) => {
       if (isDesktop) return;
@@ -26,25 +28,15 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
     },
   });
 
-  const links = (
-    <ul className="flex flex-col gap-1">
-      {nav.map((item) => (
-        <li key={item.href}>
-          <a href={item.href} className="flex min-h-[44px] items-center gap-2 rounded-lg px-3 hover:bg-gray-100 dark:hover:bg-gray-800">
-            {item.icon}
-            {item.label}
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
-
   if (isDesktop) {
     return (
       <div className="flex min-h-screen" data-layout="desktop">
-        <nav aria-label="Main" className="w-60 shrink-0 border-r border-gray-200 dark:border-gray-700 p-4">
-          {links}
-        </nav>
+        <Sidebar
+          items={nav}
+          label="Main"
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed((c) => !c)}
+        />
         <main className="flex-1 p-6">{children}</main>
       </div>
     );
@@ -65,27 +57,49 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
         </button>
         <span className="truncate font-semibold">{title}</span>
       </header>
-      {drawerOpen && (
-        <div className="fixed inset-0 z-40 bg-black/40" onClick={() => setDrawerOpen(false)}>
-          <nav
+      <div
+        className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 ${
+          drawerOpen ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        aria-hidden={!drawerOpen}
+        onClick={() => setDrawerOpen(false)}
+      >
+        <div
+          className={`h-full w-72 max-w-[85vw] bg-white dark:bg-gray-900 transition-transform duration-200 ease-out ${
+            drawerOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Sidebar
             id="mobile-drawer"
-            aria-label="Menu"
-            className="h-full w-72 max-w-[85vw] bg-white dark:bg-gray-900 p-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button type="button" aria-label="Close menu" className="mb-2 min-h-[44px] min-w-[44px]" onClick={() => setDrawerOpen(false)}>
-              ✕
-            </button>
-            {links}
-          </nav>
+            items={nav}
+            label="Menu"
+            onNavigate={() => setDrawerOpen(false)}
+            header={
+              <button
+                type="button"
+                aria-label="Close menu"
+                className="mb-2 min-h-[44px] min-w-[44px] rounded-lg"
+                onClick={() => setDrawerOpen(false)}
+              >
+                ✕
+              </button>
+            }
+          />
         </div>
-      )}
+      </div>
       <main className="flex-1 px-4 py-4 pb-20">{children}</main>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 pb-[env(safe-area-inset-bottom)]">
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 pb-[env(safe-area-inset-bottom)]"
+      >
         <ul className="flex justify-around">
           {nav.slice(0, 4).map((item) => (
             <li key={item.href}>
-              <a href={item.href} className="flex min-h-[44px] min-w-[44px] flex-col items-center justify-center px-2 text-xs">
+              <a
+                href={item.href}
+                className="flex min-h-[44px] min-w-[44px] flex-col items-center justify-center px-2 text-xs active:bg-gray-100 dark:active:bg-gray-800"
+              >
                 {item.icon}
                 {item.label}
               </a>

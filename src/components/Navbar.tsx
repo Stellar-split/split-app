@@ -10,7 +10,7 @@ import HeaderShortcutsButton from "@/components/HeaderShortcutsButton";
 import NetworkStatus from "@/components/NetworkStatus";
 import NetworkSelector from "@/components/NetworkSelector";
 import GlobalSearch from "@/components/GlobalSearch";
-import MobileSidebar from "@/components/layout/MobileSidebar";
+import Sidebar from "@/components/layout/Sidebar";
 import Breadcrumb from "@/components/Breadcrumb";
 import HelpTooltip from "@/components/HelpTooltip";
 import { useWalletContext } from "@/contexts/WalletContext";
@@ -32,23 +32,13 @@ const NAV_LINKS = [
 export default function Navbar() {
   const { address } = useWalletContext();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return window.innerWidth < 640;
-  });
   const pathname = usePathname();
-  const hamburgerRef = useRef<HTMLButtonElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
+  // Close the sidebar whenever the route changes
   useEffect(() => {
-    const handleResize = () => {
-      const mobile = window.innerWidth < 640;
-      setIsMobile(mobile);
-      if (!mobile) setSidebarOpen(false);
-    };
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
+    setSidebarOpen(false);
+  }, [pathname]);
 
   const isActive = (href: string) =>
     href === "/"
@@ -63,8 +53,8 @@ export default function Navbar() {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Element;
       if (
-        !hamburgerRef.current?.contains(target) &&
-        !target.closest('[data-testid="mobile-sidebar"]')
+        !toggleRef.current?.contains(target) &&
+        !target.closest('[data-testid="sidebar"]')
       ) {
         setSidebarOpen(false);
       }
@@ -142,21 +132,20 @@ export default function Navbar() {
               <span aria-hidden="true">+</span> New Invoice
             </Link>
 
-            {/* Hamburger button — visible below lg (1024px) */}
-            {isMobile && (
-              <button
-                ref={hamburgerRef}
-                className="ml-1 flex items-center justify-center h-9 w-9 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors sm:hidden"
-                aria-label="Open menu"
-                aria-expanded={sidebarOpen}
-                aria-controls="mobile-sidebar"
-                onClick={() => setSidebarOpen((prev) => !prev)}
-              >
-                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                  <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              </button>
-            )}
+            {/* Sidebar toggle — visible at every breakpoint */}
+            <button
+              ref={toggleRef}
+              type="button"
+              className="ml-1 flex items-center justify-center h-9 w-9 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+              aria-label={sidebarOpen ? "Close navigation menu" : "Open navigation menu"}
+              aria-expanded={sidebarOpen}
+              aria-controls="sidebar"
+              onClick={() => setSidebarOpen((prev) => !prev)}
+            >
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </button>
           </div>
         </div>
       </header>
@@ -170,11 +159,12 @@ export default function Navbar() {
         </div>
       )}
 
-      {/* Slide-in sidebar for below sm */}
-      <MobileSidebar
-        isOpen={sidebarOpen && isMobile}
+      {/* Collapsible sidebar navigation */}
+      <Sidebar
+        isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        triggerRef={hamburgerRef}
+        triggerRef={toggleRef}
+        links={NAV_LINKS}
       />
     </>
   );
