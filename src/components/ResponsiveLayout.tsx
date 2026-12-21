@@ -1,12 +1,127 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useBreakpoint, useSwipe } from "@/hooks/useResponsive";
 
 export interface NavItem {
   href: string;
   label: string;
   icon?: ReactNode;
+}
+
+export type BreakpointKey = "xs" | "sm" | "md" | "lg" | "xl";
+
+export type ResponsiveValue<T> = T | Partial<Record<BreakpointKey, T>>;
+
+const BREAKPOINT_ORDER: BreakpointKey[] = ["xs", "sm", "md", "lg", "xl"];
+
+function resolveResponsive<T>(value: ResponsiveValue<T> | undefined, current: BreakpointKey, fallback: T): T {
+  if (value === undefined) return fallback;
+  if (typeof value !== "object" || value === null) return value as T;
+  const map = value as Partial<Record<BreakpointKey, T>>;
+  const currentIndex = BREAKPOINT_ORDER.indexOf(current);
+  for (let i = currentIndex; i >= 0; i--) {
+    const candidate = map[BREAKPOINT_ORDER[i]];
+    if (candidate !== undefined) return candidate;
+  }
+  for (let i = currentIndex + 1; i < BREAKPOINT_ORDER.length; i++) {
+    const candidate = map[BREAKPOINT_ORDER[i]];
+    if (candidate !== undefined) return candidate;
+  }
+  return fallback;
+}
+
+function toCssSize(value: number | string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === "number" ? `${value}px` : value;
+}
+
+export interface ResponsiveGridProps {
+  columns?: ResponsiveValue<number>;
+  gap?: ResponsiveValue<number | string>;
+  children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+}
+
+/**
+ * ResponsiveGrid — CSS grid whose column count and gap adapt to the active
+ * breakpoint. `columns` may be a number or a per-breakpoint map such as
+ * `{ xs: 1, md: 2, lg: 3 }`; the nearest defined breakpoint at or below the
+ * current one wins.
+ */
+export function ResponsiveGrid({ columns = 1, gap = 4, children, className, style }: ResponsiveGridProps) {
+  const { breakpoint } = useBreakpoint();
+  const activeColumns = Math.max(1, resolveResponsive(columns, breakpoint, 1));
+  const activeGap = toCssSize(resolveResponsive(gap, breakpoint, 4));
+
+  return (
+    <div
+      data-grid-columns={activeColumns}
+      data-breakpoint={breakpoint}
+      className={className}
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(${activeColumns}, minmax(0, 1fr))`,
+        gap: activeGap,
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export interface ResponsiveFlexProps {
+  direction?: ResponsiveValue<"row" | "column" | "row-reverse" | "column-reverse">;
+  wrap?: ResponsiveValue<"nowrap" | "wrap" | "wrap-reverse">;
+  gap?: ResponsiveValue<number | string>;
+  align?: ResponsiveValue<CSSProperties["alignItems"]>;
+  justify?: ResponsiveValue<CSSProperties["justifyContent"]>;
+  children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+}
+
+/**
+ * ResponsiveFlex — flexbox container whose direction, wrapping, gap and
+ * alignment can each be specified per breakpoint.
+ */
+export function ResponsiveFlex({
+  direction = "row",
+  wrap = "nowrap",
+  gap = 4,
+  align = "stretch",
+  justify = "flex-start",
+  children,
+  className,
+  style,
+}: ResponsiveFlexProps) {
+  const { breakpoint } = useBreakpoint();
+  const activeDirection = resolveResponsive(direction, breakpoint, "row");
+  const activeWrap = resolveResponsive(wrap, breakpoint, "nowrap");
+  const activeGap = toCssSize(resolveResponsive(gap, breakpoint, 4));
+  const activeAlign = resolveResponsive(align, breakpoint, "stretch");
+  const activeJustify = resolveResponsive(justify, breakpoint, "flex-start");
+
+  return (
+    <div
+      data-flex-direction={activeDirection}
+      data-breakpoint={breakpoint}
+      className={className}
+      style={{
+        display: "flex",
+        flexDirection: activeDirection,
+        flexWrap: activeWrap,
+        gap: activeGap,
+        alignItems: activeAlign,
+        justifyContent: activeJustify,
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
