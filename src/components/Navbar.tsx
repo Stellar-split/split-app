@@ -32,10 +32,26 @@ const NAV_LINKS = [
 export default function Navbar() {
   const { address } = useWalletContext();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.innerWidth < 1024;
+  });
   const pathname = usePathname();
   const toggleRef = useRef<HTMLButtonElement>(null);
 
   // Close the sidebar whenever the route changes
+  useEffect(() => {
+    const handleResize = () => {
+      const mobile = window.innerWidth < 1024;
+      setIsMobile(mobile);
+      if (!mobile) setSidebarOpen(false);
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  // Close the mobile menu whenever the route changes so navigation feels smooth.
   useEffect(() => {
     setSidebarOpen(false);
   }, [pathname]);
@@ -132,20 +148,26 @@ export default function Navbar() {
               <span aria-hidden="true">+</span> New Invoice
             </Link>
 
-            {/* Sidebar toggle — visible at every breakpoint */}
-            <button
-              ref={toggleRef}
-              type="button"
-              className="ml-1 flex items-center justify-center h-9 w-9 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
-              aria-label={sidebarOpen ? "Close navigation menu" : "Open navigation menu"}
-              aria-expanded={sidebarOpen}
-              aria-controls="sidebar"
-              onClick={() => setSidebarOpen((prev) => !prev)}
-            >
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </button>
+            {/* Hamburger button — visible below lg (1024px), 44px touch target */}
+            {isMobile && (
+              <button
+                ref={hamburgerRef}
+                type="button"
+                className="ml-1 flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1] transition-colors lg:hidden"
+                aria-label={sidebarOpen ? "Close menu" : "Open menu"}
+                aria-expanded={sidebarOpen}
+                aria-controls="mobile-sidebar"
+                onClick={() => setSidebarOpen((prev) => !prev)}
+              >
+                <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                  {sidebarOpen ? (
+                    <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  ) : (
+                    <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  )}
+                </svg>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -159,9 +181,9 @@ export default function Navbar() {
         </div>
       )}
 
-      {/* Collapsible sidebar navigation */}
-      <Sidebar
-        isOpen={sidebarOpen}
+      {/* Slide-in sidebar for below lg */}
+      <MobileSidebar
+        isOpen={sidebarOpen && isMobile}
         onClose={() => setSidebarOpen(false)}
         triggerRef={toggleRef}
         links={NAV_LINKS}
