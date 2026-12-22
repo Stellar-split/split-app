@@ -26,7 +26,30 @@ const nextConfig = {
   assetPrefix: cdnAssetPrefix,
   experimental: {
     serverComponentsExternalPackages: ['@stellar/stellar-sdk', '@vercel/blob'],
+    // Tree-shake large barrel-file packages so only the icons/components
+    // actually imported end up in the client bundle.
+    optimizePackageImports: [
+      'lucide-react',
+      'react-icons',
+      '@heroicons/react',
+      'date-fns',
+      'lodash',
+      'recharts',
+      'framer-motion',
+    ],
   },
+  // Rewrite barrel imports to direct per-module paths at compile time.
+  modularizeImports: {
+    'lodash': {
+      transform: 'lodash/{{member}}',
+    },
+    'date-fns': {
+      transform: 'date-fns/{{member}}',
+    },
+  },
+  // Emit production source maps so Sentry can upload them; they are hidden
+  // from the client bundle via `hideSourceMaps` below.
+  productionBrowserSourceMaps: true,
   images: {
     // Serve modern formats where the browser supports them; falls back
     // automatically for browsers that don't.
@@ -124,6 +147,55 @@ const nextConfig = {
       ...config.resolve.alias,
       '@apm-js-collab/tracing-hooks': false,
     };
+
+    // Split vendor code into long-lived, cacheable chunks and keep route
+    // chunks small so a change to app code doesn't invalidate vendor caches.
+    if (!isServer) {
+      config.optimization = {
+        ...config.optimization,
+        splitChunks: {
+          chunks: 'all',
+          minSize: 20_000,
+          maxAsyncRequests: 30,
+          maxInitialRequests: 30,
+          cacheGroups: {
+            default: false,
+            vendors: false,
+            framework: {
+              name: 'framework',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler|next)[\\/]/,
+              priority: 40,
+              enforce: true,
+            },
+            stellar: {
+              name: 'stellar',
+              test: /[\\/]node_modules[\\/]@stellar[\\/]/,
+              priority: 30,
+              enforce: true,
+            },
+            ui: {
+              name: 'ui',
+              test: /[\\/]node_modules[\\/](lucide-react|react-icons|@heroicons|framer-motion)[\\/]/,
+              priority: 25,
+              enforce: true,
+            },
+            vendors: {
+              name: 'vendors',
+              test: /[\\/]node_modules[\\/]/,
+              priority: 10,
+              reuseExistingChunk: true,
+            },
+            common: {
+              name: 'common',
+              minChunks: 2,
+              priority: 5,
+              reuseExistingChunk: true,
+            },
+          },
+        },
+      };
+    }
+
     return config;
   },
 };

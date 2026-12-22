@@ -10,7 +10,7 @@ import HeaderShortcutsButton from "@/components/HeaderShortcutsButton";
 import NetworkStatus from "@/components/NetworkStatus";
 import NetworkSelector from "@/components/NetworkSelector";
 import GlobalSearch from "@/components/GlobalSearch";
-import MobileSidebar from "@/components/layout/MobileSidebar";
+import Sidebar from "@/components/layout/Sidebar";
 import Breadcrumb from "@/components/Breadcrumb";
 import HelpTooltip from "@/components/HelpTooltip";
 import { useWalletContext } from "@/contexts/WalletContext";
@@ -37,8 +37,9 @@ export default function Navbar() {
     return window.innerWidth < 1024;
   });
   const pathname = usePathname();
-  const hamburgerRef = useRef<HTMLButtonElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
+  // Close the sidebar whenever the route changes
   useEffect(() => {
     const handleResize = () => {
       const mobile = window.innerWidth < 1024;
@@ -68,8 +69,8 @@ export default function Navbar() {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Element;
       if (
-        !hamburgerRef.current?.contains(target) &&
-        !target.closest('[data-testid="mobile-sidebar"]')
+        !toggleRef.current?.contains(target) &&
+        !target.closest('[data-testid="sidebar"]')
       ) {
         setSidebarOpen(false);
       }
@@ -184,7 +185,8 @@ export default function Navbar() {
       <MobileSidebar
         isOpen={sidebarOpen && isMobile}
         onClose={() => setSidebarOpen(false)}
-        triggerRef={hamburgerRef}
+        triggerRef={toggleRef}
+        links={NAV_LINKS}
       />
     </>
   );
