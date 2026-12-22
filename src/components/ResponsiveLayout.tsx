@@ -132,6 +132,7 @@ export function ResponsiveFlex({
  */
 export default function ResponsiveLayout({ nav, title, children }: { nav: NavItem[]; title: string; children: ReactNode }) {
   const { isDesktop } = useBreakpoint();
+  const safeArea = useSafeArea();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const swipe = useSwipe({
