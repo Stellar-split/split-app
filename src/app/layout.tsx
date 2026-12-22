@@ -8,15 +8,9 @@ import { AccessibilityProvider } from "@/contexts/AccessibilityContext";
 import { WalletProvider } from "@/contexts/WalletContext";
 import Navbar from "@/components/Navbar";
 import ErrorBoundary from "@/components/ErrorBoundary";
-import OnboardingFlow from "@/components/OnboardingFlow";
-import UpgradeBanner from "@/components/UpgradeBanner";
 import { I18nProvider } from "@/components/I18nProvider";
-import SimulationBanner from "@/components/SimulationBanner";
-import RecipientOnboarding from "@/components/RecipientOnboarding";
-import CommandPalette from "@/components/CommandPalette";
 import { SessionLockProvider } from "@/contexts/SessionLockContext";
 import { ToastProvider } from "@/contexts/ToastContext";
-import InstallBanner from "@/components/InstallBanner";
 import SkipNavLink from "@/components/SkipNavLink";
 import QueryProvider from "@/contexts/QueryProvider";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -24,11 +18,23 @@ import { UserPreferencesProvider } from "@/context/UserPreferencesContext";
 import { FiatRateProvider } from "@/hooks/useFiatRate";
 import { ShortcutRegistryProvider } from "@/context/ShortcutRegistry";
 import OfflineBanner from "@/components/OfflineBanner";
-import WalletSecurityCenter from "@/components/security/WalletSecurityCenter";
 import { getNonce } from "@/lib/csp";
 import TransitionProvider from "@/components/layout/TransitionProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import Sidebar from "@/components/Sidebar";
+
+// Heavy, non-critical client components are code-split into separate chunks
+// and only fetched when they are actually rendered.
+const OnboardingFlow = dynamic(() => import("@/components/OnboardingFlow"), { ssr: false });
+const UpgradeBanner = dynamic(() => import("@/components/UpgradeBanner"), { ssr: false });
+const SimulationBanner = dynamic(() => import("@/components/SimulationBanner"), { ssr: false });
+const RecipientOnboarding = dynamic(() => import("@/components/RecipientOnboarding"), { ssr: false });
+const CommandPalette = dynamic(() => import("@/components/CommandPalette"), { ssr: false });
+const InstallBanner = dynamic(() => import("@/components/InstallBanner"), { ssr: false });
+const WalletSecurityCenter = dynamic(
+  () => import("@/components/security/WalletSecurityCenter"),
+  { ssr: false }
+);
 
 const themeBootstrap = `
 (function () {

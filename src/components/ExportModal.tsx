@@ -5,6 +5,14 @@ import type { Invoice } from '@stellar-split/sdk';
 import type { ExportFilterOptions } from '@/lib/invoiceExcelExport';
 import { downloadExcel, generateExportFilename } from '@/lib/invoiceExcelExport';
 import { apiFetch } from '@/lib/apiClient';
+import {
+  generateBarcode,
+  renderBarcodeSvg,
+  renderBarcodePng,
+  BARCODE_TYPES,
+  type BarcodeType,
+  type BarcodeStyleOptions,
+} from '@/lib/barcodeGeneration';
 
 /** Return a date string in "YYYY-MM-DD" format for an offset of `daysAgo` from today. */
 function dateString(daysAgo: number = 0): string {
@@ -38,6 +46,18 @@ export default function ExportModal({
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
   const [selectedAssets, setSelectedAssets] = useState<string[]>([]);
 
+  // Barcode export state
+  const [barcodeType, setBarcodeType] = useState<BarcodeType>('CODE128');
+  const [barcodeFormat, setBarcodeFormat] = useState<'svg' | 'png'>('svg');
+  const [barcodeValue, setBarcodeValue] = useState<string>('');
+  const [barcodeWidth, setBarcodeWidth] = useState<number>(2);
+  const [barcodeHeight, setBarcodeHeight] = useState<number>(80);
+  const [barcodeColor, setBarcodeColor] = useState<string>('#000000');
+  const [barcodeBackground, setBarcodeBackground] = useState<string>('#ffffff');
+  const [barcodeShowText, setBarcodeShowText] = useState<boolean>(true);
+  const [barcodeError, setBarcodeError] = useState<string | null>(null);
+  const [isGeneratingBarcode, setIsGeneratingBarcode] = useState(false);
+
   // Extract unique statuses and assets from invoices
   const uniqueStatuses = Array.from(
     new Set(invoices.map((inv) => inv.status))
@@ -67,6 +87,60 @@ export default function ExportModal({
     setDateRangeError(null);
     return true;
   };
+
+  const handleGenerateBarcode = useCallback(async () => {
+    setBarcodeError(null);
+    setIsGeneratingBarcode(true);
+
+    try {
+      const value = barcodeValue.trim();
+      if (!value) {
+        throw new Error('Enter a value to encode in the barcode.');
+      }
+
+      const style: BarcodeStyleOptions = {
+        width: barcodeWidth,
+        height: barcodeHeight,
+        color: barcodeColor,
+        background: barcodeBackground,
+        showText: barcodeShowText,
+      };
+
+      const barcode = generateBarcode(value, barcodeType, style);
+
+      let blob: Blob;
+      let extension: string;
+      if (barcodeFormat === 'png') {
+        blob = await renderBarcodePng(barcode);
+        extension = 'png';
+      } else {
+        blob = new Blob([renderBarcodeSvg(barcode)], { type: 'image/svg+xml' });
+        extension = 'svg';
+      }
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `barcode-${barcodeType.toLowerCase()}.${extension}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setBarcodeError(err instanceof Error ? err.message : 'Barcode generation failed');
+    } finally {
+      setIsGeneratingBarcode(false);
+    }
+  }, [
+    barcodeValue,
+    barcodeType,
+    barcodeFormat,
+    barcodeWidth,
+    barcodeHeight,
+    barcodeColor,
+    barcodeBackground,
+    barcodeShowText,
+  ]);
 
   const handleExport = useCallback(async () => {
     if (!validateDateRange()) return;
@@ -286,6 +360,170 @@ export default function ExportModal({
                   <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">{asset}</span>
                 </label>
               ))}
+            </div>
+          </div>
+
+          {/* Barcode Export */}
+          <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              Barcode
+            </label>
+            {barcodeError && (
+              <p role="alert" className="mb-2 text-xs text-red-600">
+                {barcodeError}
+              </p>
+            )}
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="barcode-value"
+                  className="block text-xs text-gray-500 dark:text-gray-400 mb-1"
+                >
+                  Value
+                </label>
+                <input
+                  id="barcode-value"
+                  type="text"
+                  value={barcodeValue}
+                  onChange={(e) => setBarcodeValue(e.target.value)}
+                  disabled={isGeneratingBarcode}
+                  placeholder="Invoice ID or number"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 dark:disabled:bg-gray-700"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="barcode-type"
+                    className="block text-xs text-gray-500 dark:text-gray-400 mb-1"
+                  >
+                    Type
+                  </label>
+                  <select
+                    id="barcode-type"
+                    value={barcodeType}
+                    onChange={(e) => setBarcodeType(e.target.value as BarcodeType)}
+                    disabled={isGeneratingBarcode}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 dark:disabled:bg-gray-700"
+                  >
+                    {BARCODE_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="barcode-format"
+                    className="block text-xs text-gray-500 dark:text-gray-400 mb-1"
+                  >
+                    Format
+                  </label>
+                  <select
+                    id="barcode-format"
+                    value={barcodeFormat}
+                    onChange={(e) => setBarcodeFormat(e.target.value as 'svg' | 'png')}
+                    disabled={isGeneratingBarcode}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 dark:disabled:bg-gray-700"
+                  >
+                    <option value="svg">SVG</option>
+                    <option value="png">PNG</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="barcode-width"
+                    className="block text-xs text-gray-500 dark:text-gray-400 mb-1"
+                  >
+                    Bar Width
+                  </label>
+                  <input
+                    id="barcode-width"
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={barcodeWidth}
+                    onChange={(e) => setBarcodeWidth(Number(e.target.value) || 1)}
+                    disabled={isGeneratingBarcode}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 dark:disabled:bg-gray-700"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="barcode-height"
+                    className="block text-xs text-gray-500 dark:text-gray-400 mb-1"
+                  >
+                    Height
+                  </label>
+                  <input
+                    id="barcode-height"
+                    type="number"
+                    min={20}
+                    max={400}
+                    value={barcodeHeight}
+                    onChange={(e) => setBarcodeHeight(Number(e.target.value) || 20)}
+                    disabled={isGeneratingBarcode}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 dark:disabled:bg-gray-700"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="barcode-color"
+                    className="block text-xs text-gray-500 dark:text-gray-400 mb-1"
+                  >
+                    Bar Color
+                  </label>
+                  <input
+                    id="barcode-color"
+                    type="color"
+                    value={barcodeColor}
+                    onChange={(e) => setBarcodeColor(e.target.value)}
+                    disabled={isGeneratingBarcode}
+                    className="w-full h-10 border border-gray-300 dark:border-gray-600 rounded-lg disabled:opacity-50"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="barcode-background"
+                    className="block text-xs text-gray-500 dark:text-gray-400 mb-1"
+                  >
+                    Background
+                  </label>
+                  <input
+                    id="barcode-background"
+                    type="color"
+                    value={barcodeBackground}
+                    onChange={(e) => setBarcodeBackground(e.target.value)}
+                    disabled={isGeneratingBarcode}
+                    className="w-full h-10 border border-gray-300 dark:border-gray-600 rounded-lg disabled:opacity-50"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  checked={barcodeShowText}
+                  onChange={(e) => setBarcodeShowText(e.target.checked)}
+                  disabled={isGeneratingBarcode}
+                  className="w-4 h-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded focus:ring-indigo-500 disabled:opacity-50"
+                />
+                <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">
+                  Show value below barcode
+                </span>
+              </label>
+              <button
+                type="button"
+                onClick={handleGenerateBarcode}
+                disabled={isGeneratingBarcode || !barcodeValue.trim()}
+                className="w-full px-4 py-2 bg-gray-800 dark:bg-gray-700 text-white rounded-lg hover:bg-gray-900 dark:hover:bg-gray-600 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isGeneratingBarcode ? 'Generating...' : `Download Barcode (${barcodeFormat.toUpperCase()})`}
+              </button>
             </div>
           </div>
         </div>

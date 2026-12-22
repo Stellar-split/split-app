@@ -24,6 +24,8 @@ const nextConfig = {
   // Gzip/Brotli-compress all server responses (HTML, JSON API payloads, etc.)
   // to cut payload size for slower / mobile connections.
   compress: true,
+  // Minify JavaScript with SWC (faster and smaller output than Terser).
+  swcMinify: true,
   // Serve build output (JS/CSS chunks) from a CDN when configured. Next.js
   // fingerprints these files with content hashes, so swapping the prefix on
   // deploy is automatic cache-busting / versioning — no manual query strings.
