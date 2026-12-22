@@ -10,8 +10,7 @@ import HeaderShortcutsButton from "@/components/HeaderShortcutsButton";
 import NetworkStatus from "@/components/NetworkStatus";
 import NetworkSelector from "@/components/NetworkSelector";
 import GlobalSearch from "@/components/GlobalSearch";
-import MobileSidebar from "@/components/layout/MobileSidebar";
-import MobileBottomNav from "@/components/layout/MobileBottomNav";
+import Sidebar from "@/components/layout/Sidebar";
 import Breadcrumb from "@/components/Breadcrumb";
 import HelpTooltip from "@/components/HelpTooltip";
 import { useWalletContext } from "@/contexts/WalletContext";
@@ -35,15 +34,15 @@ export default function Navbar() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => {
     if (typeof window === "undefined") return false;
-    return window.innerWidth < 640;
+    return window.innerWidth < 1024;
   });
   const pathname = usePathname();
-  const hamburgerRef = useRef<HTMLButtonElement>(null);
-  const lastPathnameRef = useRef<string | null>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
+  // Close the sidebar whenever the route changes
   useEffect(() => {
     const handleResize = () => {
-      const mobile = window.innerWidth < 640;
+      const mobile = window.innerWidth < 1024;
       setIsMobile(mobile);
       if (!mobile) setSidebarOpen(false);
     };
@@ -52,12 +51,9 @@ export default function Navbar() {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  // Close the drawer on route changes so navigation state stays in sync
+  // Close the mobile menu whenever the route changes so navigation feels smooth.
   useEffect(() => {
-    if (lastPathnameRef.current !== null && lastPathnameRef.current !== pathname) {
-      setSidebarOpen(false);
-    }
-    lastPathnameRef.current = pathname;
+    setSidebarOpen(false);
   }, [pathname]);
 
   const isActive = (href: string) =>
@@ -73,8 +69,8 @@ export default function Navbar() {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Element;
       if (
-        !hamburgerRef.current?.contains(target) &&
-        !target.closest('[data-testid="mobile-sidebar"]')
+        !toggleRef.current?.contains(target) &&
+        !target.closest('[data-testid="sidebar"]')
       ) {
         setSidebarOpen(false);
       }
@@ -152,18 +148,23 @@ export default function Navbar() {
               <span aria-hidden="true">+</span> New Invoice
             </Link>
 
-            {/* Hamburger button — visible below lg (1024px) */}
+            {/* Hamburger button — visible below lg (1024px), 44px touch target */}
             {isMobile && (
               <button
                 ref={hamburgerRef}
-                className="ml-1 flex items-center justify-center h-9 w-9 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors sm:hidden"
-                aria-label="Open menu"
+                type="button"
+                className="ml-1 flex items-center justify-center h-11 w-11 min-h-[44px] min-w-[44px] rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1] transition-colors lg:hidden"
+                aria-label={sidebarOpen ? "Close menu" : "Open menu"}
                 aria-expanded={sidebarOpen}
                 aria-controls="mobile-sidebar"
                 onClick={() => setSidebarOpen((prev) => !prev)}
               >
-                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                  <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                  {sidebarOpen ? (
+                    <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  ) : (
+                    <path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  )}
                 </svg>
               </button>
             )}
@@ -180,11 +181,12 @@ export default function Navbar() {
         </div>
       )}
 
-      {/* Slide-in sidebar for below sm */}
+      {/* Slide-in sidebar for below lg */}
       <MobileSidebar
         isOpen={sidebarOpen && isMobile}
         onClose={() => setSidebarOpen(false)}
-        triggerRef={hamburgerRef}
+        triggerRef={toggleRef}
+        links={NAV_LINKS}
       />
 
       {/* Bottom navigation bar for mobile viewports */}

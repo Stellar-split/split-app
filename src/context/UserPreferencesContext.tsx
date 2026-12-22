@@ -22,6 +22,9 @@ export const WALLET_TYPES = [
 ] as const;
 export type WalletType = (typeof WALLET_TYPES)[number];
 
+export const ORIENTATIONS = ["portrait", "landscape"] as const;
+export type Orientation = (typeof ORIENTATIONS)[number];
+
 const STORAGE_KEY = "user-preferences";
 const DEFAULT_CURRENCY: FiatCurrency = "USD";
 const DEFAULT_AUTO_RECONNECT = true;
@@ -30,12 +33,16 @@ export interface UserPreferences {
   fiatCurrency: FiatCurrency;
   preferredWalletType?: WalletType;
   autoReconnect?: boolean;
+  preferredOrientation?: Orientation;
+  lastOrientation?: Orientation;
 }
 
 interface UserPreferencesContextValue extends UserPreferences {
   setFiatCurrency: (currency: FiatCurrency) => void;
   setPreferredWalletType: (walletType: WalletType | undefined) => void;
   setAutoReconnect: (autoReconnect: boolean) => void;
+  setPreferredOrientation: (orientation: Orientation | undefined) => void;
+  setLastOrientation: (orientation: Orientation) => void;
 }
 
 const UserPreferencesContext = createContext<UserPreferencesContextValue | null>(null);
@@ -46,6 +53,10 @@ function isFiatCurrency(value: unknown): value is FiatCurrency {
 
 function isWalletType(value: unknown): value is WalletType {
   return typeof value === "string" && (WALLET_TYPES as readonly string[]).includes(value);
+}
+
+function isOrientation(value: unknown): value is Orientation {
+  return typeof value === "string" && (ORIENTATIONS as readonly string[]).includes(value);
 }
 
 function readStoredPreferences(): Partial<UserPreferences> {
@@ -75,6 +86,12 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
     WalletType | undefined
   >(undefined);
   const [autoReconnect, setAutoReconnectState] = useState<boolean>(DEFAULT_AUTO_RECONNECT);
+  const [preferredOrientation, setPreferredOrientationState] = useState<
+    Orientation | undefined
+  >(undefined);
+  const [lastOrientation, setLastOrientationState] = useState<Orientation | undefined>(
+    undefined
+  );
 
   // Read after mount rather than during render so server and client markup match.
   useEffect(() => {
@@ -88,6 +105,12 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
     if (typeof parsed.autoReconnect === "boolean") {
       setAutoReconnectState(parsed.autoReconnect);
     }
+    if (isOrientation(parsed.preferredOrientation)) {
+      setPreferredOrientationState(parsed.preferredOrientation);
+    }
+    if (isOrientation(parsed.lastOrientation)) {
+      setLastOrientationState(parsed.lastOrientation);
+    }
   }, []);
 
   const persist = useCallback(
@@ -97,10 +120,12 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
         fiatCurrency,
         preferredWalletType,
         autoReconnect,
+        preferredOrientation,
+        lastOrientation,
         ...overrides,
       });
     },
-    [fiatCurrency, preferredWalletType, autoReconnect]
+    [fiatCurrency, preferredWalletType, autoReconnect, preferredOrientation, lastOrientation]
   );
 
   const setFiatCurrency = useCallback(
@@ -127,22 +152,46 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
     [persist]
   );
 
+  const setPreferredOrientation = useCallback(
+    (orientation: Orientation | undefined) => {
+      setPreferredOrientationState(orientation);
+      persist({ preferredOrientation: orientation });
+    },
+    [persist]
+  );
+
+  const setLastOrientation = useCallback(
+    (orientation: Orientation) => {
+      setLastOrientationState(orientation);
+      persist({ lastOrientation: orientation });
+    },
+    [persist]
+  );
+
   const value = useMemo(
     () => ({
       fiatCurrency,
       preferredWalletType,
       autoReconnect,
+      preferredOrientation,
+      lastOrientation,
       setFiatCurrency,
       setPreferredWalletType,
       setAutoReconnect,
+      setPreferredOrientation,
+      setLastOrientation,
     }),
     [
       fiatCurrency,
       preferredWalletType,
       autoReconnect,
+      preferredOrientation,
+      lastOrientation,
       setFiatCurrency,
       setPreferredWalletType,
       setAutoReconnect,
+      setPreferredOrientation,
+      setLastOrientation,
     ]
   );
 

@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { VirtualList } from './VirtualList';
 
 export interface Invoice {
   id: string;
@@ -11,6 +12,12 @@ export interface Invoice {
 export interface InvoiceListViewProps {
   invoices: Invoice[];
   pageSize?: number;
+  /** Height of the virtualized viewport in pixels. */
+  height?: number;
+  /** Fixed row height in pixels used for virtualization math. */
+  rowHeight?: number;
+  /** Number of extra rows rendered above/below the viewport. */
+  overscan?: number;
 }
 
 type SortKey = 'id' | 'recipient' | 'amount' | 'status' | 'date';
@@ -27,6 +34,9 @@ const STATUS_OPTIONS: Array<Invoice['status'] | 'all'> = [
 export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
   invoices,
   pageSize = 10,
+  height = 400,
+  rowHeight = 40,
+  overscan = 5,
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<Invoice['status'] | 'all'>('all');
@@ -35,6 +45,27 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
   const [sortKey, setSortKey] = useState<SortKey>('date');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const isInfiniteScroll = typeof onLoadMore === 'function';
+  const loadMoreInFlightRef = useRef(false);
+
+  const handleLoadMore = useCallback(() => {
+    if (!onLoadMore) return;
+    if (hasMore === false) return;
+    if (loadingMore) return;
+    if (loadMoreInFlightRef.current) return;
+    loadMoreInFlightRef.current = true;
+    try {
+      onLoadMore();
+    } finally {
+      // Release the guard on the next tick so repeated intersection
+      // callbacks within the same render cycle cannot double-fetch.
+      Promise.resolve().then(() => {
+        loadMoreInFlightRef.current = false;
+      });
+    }
+  }, [onLoadMore, hasMore, loadingMore]);
 
   const normalizedQuery = useMemo(() => search.trim().toLowerCase(), [search]);
 
@@ -73,42 +104,20 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
     return copy;
   }, [filtered, sortKey, sortDirection]);
 
-  const pagination = useMemo(() => {
-    const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
-    const currentPage = Math.min(page, totalPages);
-    const startIndex = (currentPage - 1) * pageSize;
-    return {
-      totalPages,
-      currentPage,
-      pageItems: sorted.slice(startIndex, startIndex + pageSize),
-    };
-  }, [sorted, page, pageSize]);
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * pageSize;
+  const pageItems = isInfiniteScroll
+    ? sorted
+    : sorted.slice(startIndex, startIndex + pageSize);
 
-  const { totalPages, currentPage, pageItems } = pagination;
-
-  const handleSort = useCallback(
-    (key: SortKey) => {
-      if (sortKey === key) {
-        setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-      } else {
-        setSortKey(key);
-        setSortDirection('asc');
-      }
-      setPage(1);
-    },
-    [sortKey]
-  );
-
-  const sortIndicator = useCallback(
-    (key: SortKey) => {
-      if (sortKey !== key) return '';
-      return sortDirection === 'asc' ? ' \u2191' : ' \u2193';
-    },
-    [sortKey, sortDirection]
-  );
-
-  const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearch(e.target.value);
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDirection('asc');
+    }
     setPage(1);
   }, []);
 
@@ -220,16 +229,34 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
             </th>
           </tr>
         </thead>
-        <tbody>
-          {pageItems.length === 0 ? (
-            <tr>
-              <td colSpan={5}>No invoices found</td>
-            </tr>
-          ) : (
-            rows
-          )}
-        </tbody>
       </table>
+
+      {pageItems.length === 0 ? (
+        <div className="invoice-list-empty">No invoices found</div>
+      ) : (
+        <VirtualList
+          items={pageItems}
+          itemHeight={rowHeight}
+          height={height}
+          overscan={overscan}
+          getKey={(invoice) => invoice.id}
+          ariaLabel="Invoices"
+          renderItem={(invoice) => (
+            <div
+              role="row"
+              className={`invoice-list-row${selectedId === invoice.id ? ' selected' : ''}`}
+              aria-selected={selectedId === invoice.id}
+              onClick={() => setSelectedId(invoice.id)}
+            >
+              <span role="cell">{invoice.id}</span>
+              <span role="cell">{invoice.recipient}</span>
+              <span role="cell">{invoice.amount.toFixed(2)}</span>
+              <span role="cell">{invoice.status}</span>
+              <span role="cell">{invoice.date}</span>
+            </div>
+          )}
+        />
+      )}
 
       <div className="invoice-list-pagination">
         <button

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Invoice } from '../types/invoice';
-import OptimizedImage from './OptimizedImage';
+import ImageGallery, { GalleryImage } from './ImageGallery';
 
 interface InvoiceDetailProps {
   invoice: Invoice;
+  images?: GalleryImage[];
   onEdit?: (invoice: Invoice) => void;
   onPay?: (invoice: Invoice) => void;
   onVerify?: (invoice: Invoice) => void;
@@ -44,6 +45,7 @@ const formatDate = (date: string | Date | undefined): string => {
 
 const InvoiceDetail: React.FC<InvoiceDetailProps> = ({
   invoice,
+  images,
   onEdit,
   onPay,
   onVerify,
@@ -301,6 +303,12 @@ const InvoiceDetail: React.FC<InvoiceDetailProps> = ({
           )}
         </div>
       </div>
+
+      {images && images.length > 0 && (
+        <div className="invoice-detail__gallery" data-testid="invoice-gallery">
+          <ImageGallery images={images} />
+        </div>
+      )}
     </div>
   );
 };
