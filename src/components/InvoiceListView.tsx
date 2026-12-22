@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { VirtualList } from './VirtualList';
 
 export interface Invoice {
   id: string;
@@ -11,6 +12,12 @@ export interface Invoice {
 export interface InvoiceListViewProps {
   invoices: Invoice[];
   pageSize?: number;
+  /** Height of the virtualized viewport in pixels. */
+  height?: number;
+  /** Fixed row height in pixels used for virtualization math. */
+  rowHeight?: number;
+  /** Number of extra rows rendered above/below the viewport. */
+  overscan?: number;
 }
 
 type SortKey = 'id' | 'recipient' | 'amount' | 'status' | 'date';
@@ -27,6 +34,9 @@ const STATUS_OPTIONS: Array<Invoice['status'] | 'all'> = [
 export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
   invoices,
   pageSize = 10,
+  height = 400,
+  rowHeight = 40,
+  overscan = 5,
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<Invoice['status'] | 'all'>('all');
@@ -35,6 +45,7 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
   const [sortKey, setSortKey] = useState<SortKey>('date');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -169,24 +180,34 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
             </th>
           </tr>
         </thead>
-        <tbody>
-          {pageItems.length === 0 ? (
-            <tr>
-              <td colSpan={5}>No invoices found</td>
-            </tr>
-          ) : (
-            pageItems.map((invoice) => (
-              <tr key={invoice.id}>
-                <td>{invoice.id}</td>
-                <td>{invoice.recipient}</td>
-                <td>{invoice.amount.toFixed(2)}</td>
-                <td>{invoice.status}</td>
-                <td>{invoice.date}</td>
-              </tr>
-            ))
-          )}
-        </tbody>
       </table>
+
+      {pageItems.length === 0 ? (
+        <div className="invoice-list-empty">No invoices found</div>
+      ) : (
+        <VirtualList
+          items={pageItems}
+          itemHeight={rowHeight}
+          height={height}
+          overscan={overscan}
+          getKey={(invoice) => invoice.id}
+          ariaLabel="Invoices"
+          renderItem={(invoice) => (
+            <div
+              role="row"
+              className={`invoice-list-row${selectedId === invoice.id ? ' selected' : ''}`}
+              aria-selected={selectedId === invoice.id}
+              onClick={() => setSelectedId(invoice.id)}
+            >
+              <span role="cell">{invoice.id}</span>
+              <span role="cell">{invoice.recipient}</span>
+              <span role="cell">{invoice.amount.toFixed(2)}</span>
+              <span role="cell">{invoice.status}</span>
+              <span role="cell">{invoice.date}</span>
+            </div>
+          )}
+        />
+      )}
 
       <div className="invoice-list-pagination">
         <button
