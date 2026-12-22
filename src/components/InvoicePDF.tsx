@@ -11,14 +11,27 @@ import {
   loadInvoiceBranding,
   type InvoiceBranding,
 } from "@/lib/invoiceBranding";
+import {
+  generateBarcode,
+  type BarcodeOptions,
+  type BarcodeType,
+} from "@/lib/barcode";
 
 interface Props {
   invoice: Invoice;
   total: bigint;
   locale?: Locale;
+  barcodeType?: BarcodeType;
+  barcodeOptions?: Partial<BarcodeOptions>;
 }
 
-export default function InvoicePDF({ invoice, total, locale = "en" }: Props) {
+export default function InvoicePDF({
+  invoice,
+  total,
+  locale = "en",
+  barcodeType = "CODE128",
+  barcodeOptions,
+}: Props) {
   const [exportMode, setExportMode] = useState<ExportMode>("print");
   const { resolvedTheme } = useTheme();
   const theme = getPDFThemeClasses(exportMode, resolvedTheme);
@@ -27,6 +40,25 @@ export default function InvoicePDF({ invoice, total, locale = "en" }: Props) {
   useEffect(() => {
     setBranding(loadInvoiceBranding());
   }, []);
+
+  const barcodeValue = String(invoice.id);
+  const barcode = generateBarcode(barcodeValue, {
+    type: barcodeType,
+    ...barcodeOptions,
+  });
+  const barcodeSvg = barcode.toSVG();
+  const barcodePng = barcode.toDataURL("image/png");
+  const barcodeSvgDataUrl = barcode.toDataURL("image/svg+xml");
+
+  const downloadBarcode = (format: "svg" | "png") => {
+    const href = format === "svg" ? barcodeSvgDataUrl : barcodePng;
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = `invoice-${invoice.id}-barcode.${format}`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const deadline = invoice.deadline > 0
     ? formatDate(new Date(invoice.deadline * 1000), locale)
@@ -66,6 +98,20 @@ export default function InvoicePDF({ invoice, total, locale = "en" }: Props) {
           className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors"
         >
           Download PDF
+        </button>
+        <button
+          type="button"
+          onClick={() => downloadBarcode("svg")}
+          className="px-3 py-1.5 rounded-lg border border-gray-600 text-gray-300 hover:bg-gray-700 text-sm font-medium transition-colors"
+        >
+          Download Barcode (SVG)
+        </button>
+        <button
+          type="button"
+          onClick={() => downloadBarcode("png")}
+          className="px-3 py-1.5 rounded-lg border border-gray-600 text-gray-300 hover:bg-gray-700 text-sm font-medium transition-colors"
+        >
+          Download Barcode (PNG)
         </button>
       </div>
 
@@ -132,6 +178,26 @@ export default function InvoicePDF({ invoice, total, locale = "en" }: Props) {
             ))}
           </tbody>
         </table>
+
+        <div
+          className="mt-6 flex flex-col items-center"
+          data-testid="invoice-barcode"
+          data-barcode-type={barcodeType}
+          data-barcode-value={barcodeValue}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={barcodeSvgDataUrl}
+            alt={`Barcode for invoice ${invoice.id}`}
+            style={{
+              width: barcodeOptions?.width ?? barcode.width,
+              height: barcodeOptions?.height ?? barcode.height,
+              backgroundColor: barcodeOptions?.background ?? barcode.background,
+              padding: barcodeOptions?.margin ?? barcode.margin,
+            }}
+          />
+          <span className="mt-1 font-mono text-xs">{barcodeValue}</span>
+        </div>
         </div>
       </div>
     </>

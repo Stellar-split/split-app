@@ -9,6 +9,7 @@ import {
   saveInvoiceBranding,
   type InvoiceBranding,
 } from "@/lib/invoiceBranding";
+import OptimizedImage from "@/components/OptimizedImage";
 
 /**
  * Settings panel letting invoice creators customize how their
@@ -64,10 +65,12 @@ export default function InvoiceBrandingSettings() {
         </p>
         {branding.logoDataUrl && (
           <div className="mt-2 flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <OptimizedImage
               src={branding.logoDataUrl}
               alt="Uploaded invoice logo preview"
+              width={96}
+              height={48}
+              sizes="96px"
               className="h-12 w-auto rounded border border-gray-300 dark:border-gray-700"
             />
             <button
@@ -160,8 +163,14 @@ export default function InvoiceBrandingSettings() {
           )}
           <div className="relative z-10 flex items-center justify-between mb-4">
             {branding.logoDataUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={branding.logoDataUrl} alt="" className="h-10 w-auto" />
+              <OptimizedImage
+                src={branding.logoDataUrl}
+                alt=""
+                width={80}
+                height={40}
+                sizes="80px"
+                className="h-10 w-auto"
+              />
             ) : (
               <span className="text-sm text-gray-400">No logo</span>
             )}

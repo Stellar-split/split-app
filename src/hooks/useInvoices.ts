@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Invoice } from "@stellar-split/sdk";
 import {
   clearInvoiceCache,
@@ -274,31 +274,83 @@ export function useInvoices(publicKey: string | null | undefined): UseInvoicesRe
     await clearInvoiceCache();
   }, []);
 
+  // Pre-group invoices by bundle/schedule once per invoice list change so
+  // repeated filter calls are O(1) lookups instead of O(n) scans.
+  const bundleIndex = useMemo(() => {
+    const map = new Map<string, LinkedInvoice[]>();
+    for (const invoice of invoices) {
+      if (invoice.bundleId === undefined) continue;
+      const bucket = map.get(invoice.bundleId);
+      if (bucket) bucket.push(invoice);
+      else map.set(invoice.bundleId, [invoice]);
+    }
+    return map;
+  }, [invoices]);
+
+  const scheduleIndex = useMemo(() => {
+    const map = new Map<string, LinkedInvoice[]>();
+    for (const invoice of invoices) {
+      if (invoice.scheduleId === undefined) continue;
+      const bucket = map.get(invoice.scheduleId);
+      if (bucket) bucket.push(invoice);
+      else map.set(invoice.scheduleId, [invoice]);
+    }
+    return map;
+  }, [invoices]);
+
   const filterByBundle = useCallback(
-    (bundleId: string) => invoices.filter((invoice) => invoice.bundleId === bundleId),
-    [invoices],
+    (bundleId: string) => bundleIndex.get(bundleId) ?? [],
+    [bundleIndex],
   );
 
   const filterBySchedule = useCallback(
-    (scheduleId: string) => invoices.filter((invoice) => invoice.scheduleId === scheduleId),
-    [invoices],
+    (scheduleId: string) => scheduleIndex.get(scheduleId) ?? [],
+    [scheduleIndex],
   );
+
+  // Memoize the most recent listView result so identical options (by value)
+  // return the same object reference and skip re-filtering/re-sorting.
+  const listViewCacheRef = useRef<{
+    key: string;
+    result: UseInvoiceListViewResult;
+  } | null>(null);
 
   const listView = useCallback(
-    (options?: UseInvoiceListViewOptions) => applyInvoiceListView(invoices, options),
+    (options?: UseInvoiceListViewOptions) => {
+      const key = JSON.stringify({
+        search: options?.filters?.search ?? "",
+        status: options?.filters?.status ?? "",
+        dateFrom: toTimestamp(options?.filters?.dateFrom),
+        dateTo: toTimestamp(options?.filters?.dateTo),
+        sortField: options?.sortField ?? "",
+        sortDirection: options?.sortDirection ?? "asc",
+        page: options?.page ?? 1,
+        pageSize: options?.pageSize ?? 10,
+      });
+      const cached = listViewCacheRef.current;
+      if (cached && cached.key === key) {
+        return cached.result;
+      }
+      const result = applyInvoiceListView(invoices, options);
+      listViewCacheRef.current = { key, result };
+      return result;
+    },
     [invoices],
   );
 
-  return {
-    invoices,
-    loading,
-    refreshing,
-    error,
-    clearCache,
-    filterByBundle,
-    filterBySchedule,
-    listView,
-  };
+  return useMemo(
+    () => ({
+      invoices,
+      loading,
+      refreshing,
+      error,
+      clearCache,
+      filterByBundle,
+      filterBySchedule,
+      listView,
+    }),
+    [invoices, loading, refreshing, error, clearCache, filterByBundle, filterBySchedule, listView],
+  );
 }
 
 export default useInvoices;

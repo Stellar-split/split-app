@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useMemo, useCallback } from "react";
 import { truncateAddress, formatAmount } from "@stellar-split/sdk";
 import type { Invoice } from "@stellar-split/sdk";
 import FundingProgress from "./FundingProgress";
@@ -8,6 +8,7 @@ import TagPills from "./invoice/TagPills";
 import Link from "next/link";
 import AmountDisplay from "@/components/invoice/AmountDisplay";
 import { getRelativeAge } from "@/lib/dateUtils";
+import OptimizedImage from "@/components/OptimizedImage";
 
 interface Props {
   invoice: Invoice;
@@ -25,10 +26,39 @@ interface Props {
  * Optionally includes a compare checkbox when in compare mode.
  */
 function InvoiceCard({ invoice, displayNumber, onShareQR, onCompareToggle, isComparing, isChecked, tags = [] }: Props) {
-  const total = invoice.recipients.reduce((s, r) => s + r.amount, 0n);
-  const deadlineLabel = new Date(invoice.deadline * 1000).toLocaleDateString();
-  const createdDate = new Date(parseInt(invoice.id) * 1000 || 0); // Rough estimate from id
-  const isOverdue = invoice.deadline > 0 && invoice.deadline < Math.floor(Date.now() / 1000) && (invoice.status === "Pending" || (invoice.status as string) === "Active");
+  const total = useMemo(
+    () => invoice.recipients.reduce((s, r) => s + r.amount, 0n),
+    [invoice.recipients]
+  );
+  const deadlineLabel = useMemo(
+    () => new Date(invoice.deadline * 1000).toLocaleDateString(),
+    [invoice.deadline]
+  );
+  const createdDate = useMemo(
+    () => new Date(parseInt(invoice.id) * 1000 || 0), // Rough estimate from id
+    [invoice.id]
+  );
+  const isOverdue = useMemo(
+    () =>
+      invoice.deadline > 0 &&
+      invoice.deadline < Math.floor(Date.now() / 1000) &&
+      (invoice.status === "Pending" || (invoice.status as string) === "Active"),
+    [invoice.deadline, invoice.status]
+  );
+  const handleShareClick = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onShareQR?.();
+    },
+    [onShareQR]
+  );
+  const handleCompareChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      onCompareToggle?.(invoice.id, e.target.checked);
+    },
+    [onCompareToggle, invoice.id]
+  );
 
   return (
     <div className={`bg-gray-100 dark:bg-gray-900 rounded-xl p-4 sm:p-5 hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors min-w-0 ${isComparing ? "relative" : "cursor-pointer"}`}>
@@ -38,7 +68,7 @@ function InvoiceCard({ invoice, displayNumber, onShareQR, onCompareToggle, isCom
             <input
               type="checkbox"
               checked={isChecked || false}
-              onChange={(e) => onCompareToggle?.(invoice.id, e.target.checked)}
+              onChange={handleCompareChange}
               className="w-5 h-5 cursor-pointer rounded border-gray-400 dark:border-gray-600 focus:ring-2 focus:ring-indigo-500 shrink-0"
               aria-label={`Compare invoice ${invoice.id}`}
             />
@@ -56,11 +86,7 @@ function InvoiceCard({ invoice, displayNumber, onShareQR, onCompareToggle, isCom
           {onShareQR && (
             <button
               type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onShareQR();
-              }}
+              onClick={handleShareClick}
               className="p-1 rounded-md bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-750 text-gray-600 dark:text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:text-white dark:hover:text-gray-100 transition-colors border border-gray-300 dark:border-gray-700"
               aria-label={`Share Invoice #${invoice.id} via QR code`}
               title="Share via QR Code"
@@ -83,9 +109,20 @@ function InvoiceCard({ invoice, displayNumber, onShareQR, onCompareToggle, isCom
         </div>
       </div>
 
-      <p className="text-xs text-gray-500 mb-3">
-        Created {getRelativeAge(createdDate)} · Due {deadlineLabel}
-      </p>
+      <div className="flex items-center gap-2 mb-3">
+        <OptimizedImage
+          src={`/api/avatar/${encodeURIComponent(invoice.token || "USDC")}`}
+          alt={`${invoice.token || "USDC"} token logo`}
+          width={20}
+          height={20}
+          className="rounded-full shrink-0"
+          sizes="20px"
+          priority={false}
+        />
+        <p className="text-xs text-gray-500">
+          Created {getRelativeAge(createdDate)} · Due {deadlineLabel}
+        </p>
+      </div>
 
       {tags.length > 0 && <TagPills tags={tags} max={4} className="mb-3" />}
 

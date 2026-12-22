@@ -1,12 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   computeInvoiceInsightsWithTrends,
   type InsightsInvoice,
   type InsightsRange,
   type TrendIndicator,
 } from "@/lib/invoiceInsights";
+import {
+  loadAiModels,
+  predictInvoiceMetrics,
+  type AiPrediction,
+} from "@/lib/aiFeatures";
 
 const RANGE_OPTIONS: { key: InsightsRange; label: string }[] = [
   { key: "7d", label: "Last 7 days" },
@@ -55,11 +60,43 @@ interface Props {
  */
 export default function InvoiceInsights({ invoices, now }: Props) {
   const [range, setRange] = useState<InsightsRange>("30d");
+  const [prediction, setPrediction] = useState<AiPrediction | null>(null);
+  const [aiLoading, setAiLoading] = useState<boolean>(true);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const { metrics, trends } = useMemo(
     () => computeInvoiceInsightsWithTrends(invoices, range, now),
     [invoices, range, now]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    setAiLoading(true);
+    setAiError(null);
+
+    (async () => {
+      try {
+        await loadAiModels();
+        const result = await predictInvoiceMetrics(invoices, range, now);
+        if (!cancelled) {
+          setPrediction(result);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPrediction(null);
+          setAiError(err instanceof Error ? err.message : "AI predictions unavailable");
+        }
+      } finally {
+        if (!cancelled) {
+          setAiLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [invoices, range, now]);
 
   const cards: { key: keyof typeof metrics; label: string; value: string }[] = [
     { key: "totalCollected", label: "Total Collected", value: formatUsdc(metrics.totalCollected) },
@@ -120,6 +157,48 @@ export default function InvoiceInsights({ invoices, now }: Props) {
           ))}
         </ul>
       )}
+
+      <div className="rounded-xl border border-gray-800 bg-gray-900 p-4" data-testid="ai-predictions">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400">
+          AI Predictions
+        </h3>
+        {aiLoading ? (
+          <p className="text-sm text-gray-500" data-testid="ai-predictions-loading">
+            Loading predictions…
+          </p>
+        ) : aiError ? (
+          <p className="text-sm text-red-400" data-testid="ai-predictions-error">
+            {aiError}
+          </p>
+        ) : prediction ? (
+          <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <li data-testid="ai-predicted-collected">
+              <p className="text-xs uppercase tracking-wider text-gray-500">Predicted Collected</p>
+              <p className="text-base font-semibold text-white">
+                {formatUsdc(prediction.predictedCollected)}
+              </p>
+            </li>
+            <li data-testid="ai-predicted-payment-count">
+              <p className="text-xs uppercase tracking-wider text-gray-500">Predicted Payments</p>
+              <p className="text-base font-semibold text-white">
+                {prediction.predictedPaymentCount}
+              </p>
+            </li>
+            <li data-testid="ai-predicted-success-rate">
+              <p className="text-xs uppercase tracking-wider text-gray-500">Predicted Success Rate</p>
+              <p className="text-base font-semibold text-white">
+                {prediction.predictedSuccessRate.toFixed(1)}%
+              </p>
+            </li>
+            <li data-testid="ai-predicted-trend">
+              <p className="text-xs uppercase tracking-wider text-gray-500">Predicted Trend</p>
+              <TrendBadge trend={prediction.trend} label="Predicted" />
+            </li>
+          </ul>
+        ) : (
+          <p className="text-sm text-gray-500">No predictions available.</p>
+        )}
+      </div>
     </section>
   );
 }

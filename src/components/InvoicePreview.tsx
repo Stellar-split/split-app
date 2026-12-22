@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Invoice } from '../types/invoice';
-import { ARManager, ARSession, ARDetection, ARPermissionState } from '../services/augmentedReality';
+import OptimizedImage from './OptimizedImage';
 
 interface InvoicePreviewProps {
   invoice: Invoice;
@@ -40,6 +40,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({ invoice, onClose }) => 
   const [arError, setArError] = useState<string | null>(null);
 
   const items = invoice.items ?? [];
+  const logoUrl = (invoice as Invoice & { logoUrl?: string }).logoUrl;
 
   const subtotal = useMemo(
     () => items.reduce((sum, item) => sum + (item.quantity ?? 0) * (item.unitPrice ?? 0), 0),
@@ -271,6 +272,17 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({ invoice, onClose }) => 
 
       <div className="invoice-preview__content" ref={previewRef} data-testid="invoice-preview-content">
         <header className="invoice-preview__header">
+          {logoUrl && (
+            <OptimizedImage
+              src={logoUrl}
+              alt={`${invoice.clientName ?? 'Company'} logo`}
+              className="invoice-preview__logo"
+              width={160}
+              height={48}
+              sizes="(max-width: 600px) 120px, 160px"
+              lazy
+            />
+          )}
           <h2>Invoice {invoice.number}</h2>
           {invoice.clientName && <p className="invoice-preview__client">{invoice.clientName}</p>}
           <div className="invoice-preview__dates">

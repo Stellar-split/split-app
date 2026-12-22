@@ -14,12 +14,18 @@ const config = {
     "**/__tests__/**/*.(test|spec).(js|jsx)",
   ],
   testPathIgnorePatterns: ["/node_modules/", "/src/app/search/__tests__/"],
+  transformIgnorePatterns: [
+    "/node_modules/(?!(jsqr|qrcode|qrcode-generator|bwip-js|@zxing|html5-qrcode)/)",
+  ],
   collectCoverageFrom: [
     "src/components/**/*.{ts,tsx}",
     "src/lib/errors/**/*.{ts,tsx}",
     "src/lib/retry/**/*.{ts,tsx}",
     "src/lib/offline/**/*.{ts,tsx}",
     "src/lib/api/**/*.{ts,tsx}",
+    "src/lib/voice/**/*.{ts,tsx}",
+    "src/lib/qr/**/*.{ts,tsx}",
+    "src/lib/barcode/**/*.{ts,tsx}",
     "!src/components/**/*.d.ts",
     "!src/lib/**/*.d.ts",
     "!src/lib/**/index.ts",

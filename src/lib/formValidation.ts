@@ -1,139 +1,194 @@
-import { z } from "zod";
-import { sanitizeHtml } from "./htmlSanitizer";
+export type ValidationRule<T = unknown> =
+  | { type: 'required'; message?: string }
+  | { type: 'minLength'; value: number; message?: string }
+  | { type: 'maxLength'; value: number; message?: string }
+  | { type: 'pattern'; value: RegExp; message?: string }
+  | { type: 'email'; message?: string }
+  | { type: 'min'; value: number; message?: string }
+  | { type: 'max'; value: number; message?: string }
+  | { type: 'custom'; validate: (value: T, values?: Record<string, unknown>) => boolean | string; message?: string };
 
-/**
- * Shared form validation / sanitization utilities (#918 "Implement input
- * validation and sanitization for all forms").
- *
- * This centralizes the per-field rules, HTML sanitization, a honeypot
- * check, and a lightweight in-memory rate limiter so individual form
- * handlers (client components and API routes) don't each reinvent them.
- */
-
-// ---------------------------------------------------------------------------
-// Per-field validation rules
-// ---------------------------------------------------------------------------
-
-/** Plain display name / label text: no HTML, reasonable length. */
-export const nameField = z
-  .string()
-  .trim()
-  .min(1, "Required")
-  .max(120, "Must be 120 characters or fewer")
-  .refine((v) => !/[<>]/.test(v), "HTML is not allowed in this field");
-
-export const emailField = z
-  .string()
-  .trim()
-  .min(1, "Required")
-  .max(254)
-  .email("Enter a valid email address");
-
-/** Free-text field (comments, notes, memo lines) — sanitized, not raw HTML. */
-export const freeTextField = z
-  .string()
-  .trim()
-  .max(2000, "Must be 2000 characters or fewer");
-
-export const amountField = z
-  .number({ invalid_type_error: "Enter a valid number" })
-  .finite()
-  .positive("Amount must be greater than 0")
-  .max(1_000_000_000, "Amount is too large");
-
-/** Stellar/Soroban-style account or contract address: strict allow-list. */
-export const addressField = z
-  .string()
-  .trim()
-  .regex(/^[A-Z0-9]{56}$/, "Enter a valid Stellar address");
-
-/** Honeypot field: must always arrive empty from a real user. */
-export const honeypotField = z
-  .string()
-  .max(0, "Spam detected")
-  .optional()
-  .or(z.literal(""));
-
-// ---------------------------------------------------------------------------
-// Sanitization helpers
-// ---------------------------------------------------------------------------
-
-/** Strip HTML and collapse whitespace for plain-text fields. */
-export function sanitizePlainText(value: string): string {
-  const stripped = sanitizeHtml(value).replace(/<[^>]*>/g, "");
-  return stripped.replace(/\s+/g, " ").trim();
+export interface FieldState {
+  value: unknown;
+  touched: boolean;
+  dirty: boolean;
+  valid: boolean;
+  error: string | null;
 }
 
-/**
- * Validate `data` against a zod schema and return sanitized plain-text
- * values. Throws a `FormValidationError` with field-level messages on
- * failure, suitable for returning as a 400 response from an API route.
- */
-export class FormValidationError extends Error {
-  fieldErrors: Record<string, string[]>;
+export interface ValidationResult {
+  valid: boolean;
+  error: string | null;
+}
 
-  constructor(fieldErrors: Record<string, string[]>) {
-    super("Validation failed");
-    this.name = "FormValidationError";
-    this.fieldErrors = fieldErrors;
+export interface FormValidationResult {
+  valid: boolean;
+  errors: Record<string, string>;
+  fieldResults: Record<string, ValidationResult>;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isEmpty(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'string') return value.trim().length === 0;
+  if (Array.isArray(value)) return value.length === 0;
+  return false;
+}
+
+function evaluateRule<T>(
+  rule: ValidationRule<T>,
+  value: unknown,
+  values?: Record<string, unknown>,
+): string | null {
+  switch (rule.type) {
+    case 'required': {
+      if (isEmpty(value)) {
+        return rule.message ?? 'This field is required.';
+      }
+      return null;
+    }
+    case 'minLength': {
+      if (isEmpty(value)) return null;
+      const str = String(value);
+      if (str.length < rule.value) {
+        return rule.message ?? `Must be at least ${rule.value} characters long.`;
+      }
+      return null;
+    }
+    case 'maxLength': {
+      if (isEmpty(value)) return null;
+      const str = String(value);
+      if (str.length > rule.value) {
+        return rule.message ?? `Must be at most ${rule.value} characters long.`;
+      }
+      return null;
+    }
+    case 'pattern': {
+      if (isEmpty(value)) return null;
+      const str = String(value);
+      if (!rule.value.test(str)) {
+        return rule.message ?? 'Value does not match the required format.';
+      }
+      return null;
+    }
+    case 'email': {
+      if (isEmpty(value)) return null;
+      const str = String(value).trim();
+      if (!EMAIL_PATTERN.test(str)) {
+        return rule.message ?? 'Please enter a valid email address.';
+      }
+      return null;
+    }
+    case 'min': {
+      if (isEmpty(value)) return null;
+      const num = typeof value === 'number' ? value : Number(value);
+      if (Number.isNaN(num) || num < rule.value) {
+        return rule.message ?? `Must be at least ${rule.value}.`;
+      }
+      return null;
+    }
+    case 'max': {
+      if (isEmpty(value)) return null;
+      const num = typeof value === 'number' ? value : Number(value);
+      if (Number.isNaN(num) || num > rule.value) {
+        return rule.message ?? `Must be at most ${rule.value}.`;
+      }
+      return null;
+    }
+    case 'custom': {
+      const result = rule.validate(value as T, values);
+      if (result === true) return null;
+      if (typeof result === 'string') return result;
+      return rule.message ?? 'This field is invalid.';
+    }
+    default:
+      return null;
   }
 }
 
-export function validateForm<T extends z.ZodRawShape>(
-  schema: z.ZodObject<T>,
-  data: unknown
-): z.infer<z.ZodObject<T>> {
-  const result = schema.safeParse(data);
-  if (!result.success) {
-    throw new FormValidationError(result.error.flatten().fieldErrors as Record<string, string[]>);
+export function validateField<T = unknown>(
+  value: unknown,
+  rules: ValidationRule<T>[] = [],
+  values?: Record<string, unknown>,
+): ValidationResult {
+  for (const rule of rules) {
+    const error = evaluateRule(rule, value, values);
+    if (error) {
+      return { valid: false, error };
+    }
   }
-  return result.data;
+  return { valid: true, error: null };
 }
 
-/** Returns true if a honeypot field was filled in (i.e. likely a bot). */
-export function isHoneypotTripped(value: unknown): boolean {
-  return typeof value === "string" && value.trim().length > 0;
-}
+export function validateForm<T = unknown>(
+  values: Record<string, unknown>,
+  rulesByField: Record<string, ValidationRule<T>[]>,
+): FormValidationResult {
+  const errors: Record<string, string> = {};
+  const fieldResults: Record<string, ValidationResult> = {};
 
-// ---------------------------------------------------------------------------
-// Lightweight in-memory rate limiter for form submission endpoints
-// ---------------------------------------------------------------------------
-
-interface RateLimitBucket {
-  count: number;
-  resetAt: number;
-}
-
-const buckets = new Map<string, RateLimitBucket>();
-
-export interface RateLimitResult {
-  allowed: boolean;
-  remaining: number;
-  resetAt: number;
-}
-
-/**
- * Fixed-window rate limiter keyed by caller-supplied identifier (e.g. IP
- * address or session id). Suitable for single-instance / serverless
- * deployments; swap for a shared store (Redis, etc.) if running multiple
- * instances behind a load balancer.
- */
-export function checkFormRateLimit(
-  key: string,
-  { limit = 5, windowMs = 60_000 }: { limit?: number; windowMs?: number } = {}
-): RateLimitResult {
-  const now = Date.now();
-  const bucket = buckets.get(key);
-
-  if (!bucket || now >= bucket.resetAt) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { allowed: true, remaining: limit - 1, resetAt: now + windowMs };
+  for (const [field, rules] of Object.entries(rulesByField)) {
+    const result = validateField(values[field], rules, values);
+    fieldResults[field] = result;
+    if (!result.valid && result.error) {
+      errors[field] = result.error;
+    }
   }
 
-  if (bucket.count >= limit) {
-    return { allowed: false, remaining: 0, resetAt: bucket.resetAt };
-  }
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+    fieldResults,
+  };
+}
 
-  bucket.count += 1;
-  return { allowed: true, remaining: limit - bucket.count, resetAt: bucket.resetAt };
+export function createFieldState(value: unknown = ''): FieldState {
+  return {
+    value,
+    touched: false,
+    dirty: false,
+    valid: true,
+    error: null,
+  };
+}
+
+export function updateFieldState<T = unknown>(
+  state: FieldState,
+  value: unknown,
+  rules: ValidationRule<T>[] = [],
+  values?: Record<string, unknown>,
+): FieldState {
+  const result = validateField(value, rules, values);
+  return {
+    ...state,
+    value,
+    dirty: state.dirty || value !== state.value,
+    valid: result.valid,
+    error: result.error,
+  };
+}
+
+export function touchFieldState(state: FieldState): FieldState {
+  return {
+    ...state,
+    touched: true,
+  };
+}
+
+export function validateFieldState<T = unknown>(
+  state: FieldState,
+  rules: ValidationRule<T>[] = [],
+  values?: Record<string, unknown>,
+): FieldState {
+  const result = validateField(state.value, rules, values);
+  return {
+    ...state,
+    valid: result.valid,
+    error: result.error,
+  };
+}
+
+export function shouldShowError(state: FieldState): boolean {
+  return state.touched && !state.valid && state.error !== null;
 }

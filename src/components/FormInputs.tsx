@@ -1,13 +1,7 @@
 "use client";
 
-import {
-  forwardRef,
-  useEffect,
-  useRef,
-  type InputHTMLAttributes,
-  type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
-} from "react";
+import type { InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { useVoiceInput } from "../hooks/useVoiceInput";
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -20,47 +14,12 @@ interface BaseFieldProps {
   error?: string;
   helperText?: string;
   required?: boolean;
-  /** Focus the field automatically when an error is present (default: true). */
-  focusOnError?: boolean;
-}
-
-interface MobileInputProps {
-  /** Virtual keyboard hint for the enter key. */
-  enterKeyHint?: EnterKeyHint;
-  /** Autofill hint, e.g. "email", "tel", "cc-number". */
-  autoComplete?: string;
-  /** Whether the mobile keyboard should capitalize text. */
-  autoCapitalize?: "off" | "none" | "on" | "sentences" | "words" | "characters";
-  /** Disable autocorrect on mobile keyboards. */
-  autoCorrect?: "on" | "off";
-  /** Spellcheck toggle. */
-  spellCheck?: boolean;
-  /** Input mode hint for the virtual keyboard. */
-  inputMode?: InputMode;
-}
-
-const mobileDefaults: MobileInputProps = {
-  autoCapitalize: "off",
-  autoCorrect: "off",
-  spellCheck: false,
-};
-
-/**
- * Focus the field when an error appears so the user is taken straight to the
- * invalid input (and the mobile keyboard opens on the right field).
- */
-function useFocusOnError(
-  ref: React.RefObject<HTMLElement | null>,
-  error: string | undefined,
-  enabled: boolean,
-) {
-  const hadError = useRef(false);
-  useEffect(() => {
-    if (error && !hadError.current && enabled) {
-      ref.current?.focus();
-    }
-    hadError.current = !!error;
-  }, [error, enabled, ref]);
+  /** Whether the field has been interacted with (blurred at least once). */
+  touched?: boolean;
+  /** Whether the field value has been modified from its initial value. */
+  dirty?: boolean;
+  /** Whether the current value passes all validation rules. */
+  valid?: boolean;
 }
 
 // ── Shared label / helper / error layout ─────────────────────────────────────
@@ -71,10 +30,15 @@ function FieldWrapper({
   required,
   error,
   helperText,
+  touched,
+  dirty,
+  valid,
   children,
 }: BaseFieldProps & { id: string; children: React.ReactNode }) {
+  const showError = !!error;
+  const showValid = !showError && valid === true && (touched === true || dirty === true);
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1" data-touched={touched} data-dirty={dirty} data-valid={valid}>
       <label
         htmlFor={id}
         className="text-sm font-medium text-gray-800 dark:text-gray-200 dark:text-gray-200"
@@ -87,9 +51,13 @@ function FieldWrapper({
         )}
       </label>
       {children}
-      {error ? (
+      {showError ? (
         <p id={`${id}-error`} className="text-xs text-red-400" role="alert">
           {error}
+        </p>
+      ) : showValid ? (
+        <p id={`${id}-valid`} className="text-xs text-green-400" role="status">
+          Looks good
         </p>
       ) : helperText ? (
         <p id={`${id}-helper`} className="text-xs text-gray-400">
@@ -103,8 +71,28 @@ function FieldWrapper({
 const inputBase =
   "w-full min-h-11 rounded-lg border bg-gray-800 px-4 py-2 text-sm text-gray-100 placeholder-gray-500 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-800 dark:text-gray-100";
 
-const borderClass = (error?: string) =>
-  error ? "border-red-500" : "border-gray-600 hover:border-gray-500";
+const borderClass = (error?: string, valid?: boolean, touched?: boolean, dirty?: boolean) =>
+  error
+    ? "border-red-500"
+    : valid === true && (touched === true || dirty === true)
+      ? "border-green-500"
+      : "border-gray-600 hover:border-gray-500";
+
+const describedBy = (
+  id: string,
+  error?: string,
+  helperText?: string,
+  valid?: boolean,
+  touched?: boolean,
+  dirty?: boolean,
+) =>
+  error
+    ? `${id}-error`
+    : valid === true && (touched === true || dirty === true)
+      ? `${id}-valid`
+      : helperText
+        ? `${id}-helper`
+        : undefined;
 
 // ── TextInput ─────────────────────────────────────────────────────────────────
 
@@ -117,63 +105,103 @@ export interface TextInputProps
   type?: "text" | "email" | "tel" | "url" | "password" | "search";
 }
 
-export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput(
-  {
-    id,
-    label,
-    error,
-    helperText,
-    required,
-    disabled,
-    focusOnError = true,
-    type = "text",
-    inputMode,
-    enterKeyHint,
-    autoComplete,
-    autoCapitalize,
-    autoCorrect,
-    spellCheck,
-    onFocus,
-    onBlur,
-    ...rest
-  },
-  forwardedRef,
-) {
-  const innerRef = useRef<HTMLInputElement | null>(null);
-  useFocusOnError(innerRef, error, focusOnError);
+export function TextInput({
+  id,
+  label,
+  error,
+  helperText,
+  required,
+  disabled,
+  value,
+  defaultValue,
+  onChange,
+  ...rest
+}: TextInputProps) {
+  const {
+    isSupported,
+    isListening,
+    transcript,
+    error: voiceError,
+    startListening,
+    stopListening,
+    resetTranscript,
+  } = useVoiceInput();
 
-  const setRef = (node: HTMLInputElement | null) => {
-    innerRef.current = node;
-    if (typeof forwardedRef === "function") forwardedRef(node);
-    else if (forwardedRef) forwardedRef.current = node;
+  const isControlled = value !== undefined;
+  const currentValue = isControlled ? String(value) : String(defaultValue ?? "");
+
+  const handleVoiceToggle = () => {
+    if (isListening) {
+      stopListening();
+    } else {
+      resetTranscript();
+      startListening();
+    }
   };
 
-  const resolvedInputMode: InputMode =
-    inputMode ??
-    (type === "email" ? "email" : type === "tel" ? "tel" : type === "url" ? "url" : "text");
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    onChange?.(e);
+  };
+
+  const combinedError = error ?? voiceError;
 
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
-      <input
-        ref={setRef}
-        id={id}
-        type={type}
-        inputMode={resolvedInputMode}
-        enterKeyHint={enterKeyHint ?? "next"}
-        autoComplete={autoComplete ?? "off"}
-        autoCapitalize={autoCapitalize ?? mobileDefaults.autoCapitalize}
-        autoCorrect={autoCorrect ?? mobileDefaults.autoCorrect}
-        spellCheck={spellCheck ?? mobileDefaults.spellCheck}
-        required={required}
-        disabled={disabled}
-        aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
-        aria-invalid={!!error}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        className={`${inputBase} ${borderClass(error)}`}
-        {...rest}
-      />
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={combinedError}
+      helperText={helperText}
+      required={required}
+    >
+      <div className="flex items-center gap-2">
+        <input
+          id={id}
+          type="text"
+          required={required}
+          disabled={disabled}
+          value={isControlled ? value : undefined}
+          defaultValue={isControlled ? undefined : defaultValue}
+          onChange={handleChange}
+          aria-required={required}
+          aria-describedby={
+            combinedError ? `${id}-error` : helperText ? `${id}-helper` : undefined
+          }
+          aria-invalid={!!combinedError}
+          className={`${inputBase} ${borderClass(combinedError)}`}
+          {...rest}
+        />
+        {isSupported && (
+          <button
+            type="button"
+            onClick={handleVoiceToggle}
+            disabled={disabled}
+            aria-label={isListening ? "Stop voice input" : "Start voice input"}
+            aria-pressed={isListening}
+            title={isListening ? "Stop voice input" : "Start voice input"}
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 ${
+              isListening
+                ? "border-red-500 bg-red-600 text-white animate-pulse"
+                : "border-gray-600 bg-gray-800 text-gray-300 hover:border-gray-500"
+            }`}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="h-5 w-5"
+              aria-hidden="true"
+            >
+              <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z" />
+              <path d="M19 11a1 1 0 1 0-2 0 5 5 0 0 1-10 0 1 1 0 1 0-2 0 7 7 0 0 0 6 6.92V20H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-2.08A7 7 0 0 0 19 11Z" />
+            </svg>
+          </button>
+        )}
+      </div>
+      {isListening && (
+        <p className="text-xs text-indigo-400" role="status">
+          Listening…{transcript ? ` ${transcript}` : ""}
+        </p>
+      )}
     </FieldWrapper>
   );
 });
@@ -189,38 +217,29 @@ export interface NumberInputProps
   inputMode?: "decimal" | "numeric";
 }
 
-export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  {
-    id,
-    label,
-    error,
-    helperText,
-    required,
-    disabled,
-    focusOnError = true,
-    inputMode = "decimal",
-    enterKeyHint,
-    autoComplete,
-    autoCapitalize,
-    autoCorrect,
-    spellCheck,
-    onFocus,
-    onBlur,
-    ...rest
-  },
-  forwardedRef,
-) {
-  const innerRef = useRef<HTMLInputElement | null>(null);
-  useFocusOnError(innerRef, error, focusOnError);
-
-  const setRef = (node: HTMLInputElement | null) => {
-    innerRef.current = node;
-    if (typeof forwardedRef === "function") forwardedRef(node);
-    else if (forwardedRef) forwardedRef.current = node;
-  };
-
+export function NumberInput({
+  id,
+  label,
+  error,
+  helperText,
+  required,
+  disabled,
+  touched,
+  dirty,
+  valid,
+  ...rest
+}: NumberInputProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <input
         ref={setRef}
         id={id}
@@ -234,11 +253,9 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>
@@ -254,38 +271,29 @@ export interface TextareaProps
   id: string;
 }
 
-export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
-  {
-    id,
-    label,
-    error,
-    helperText,
-    required,
-    disabled,
-    focusOnError = true,
-    inputMode,
-    enterKeyHint,
-    autoComplete,
-    autoCapitalize,
-    autoCorrect,
-    spellCheck,
-    onFocus,
-    onBlur,
-    ...rest
-  },
-  forwardedRef,
-) {
-  const innerRef = useRef<HTMLTextAreaElement | null>(null);
-  useFocusOnError(innerRef, error, focusOnError);
-
-  const setRef = (node: HTMLTextAreaElement | null) => {
-    innerRef.current = node;
-    if (typeof forwardedRef === "function") forwardedRef(node);
-    else if (forwardedRef) forwardedRef.current = node;
-  };
-
+export function Textarea({
+  id,
+  label,
+  error,
+  helperText,
+  required,
+  disabled,
+  touched,
+  dirty,
+  valid,
+  ...rest
+}: TextareaProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <textarea
         ref={setRef}
         id={id}
@@ -298,11 +306,9 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        className={`${inputBase} min-h-24 resize-y ${borderClass(error)}`}
+        className={`${inputBase} min-h-24 resize-y ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>
@@ -318,44 +324,39 @@ export interface SelectProps
   options: { value: string; label: string }[];
 }
 
-export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
-  {
-    id,
-    label,
-    error,
-    helperText,
-    required,
-    disabled,
-    focusOnError = true,
-    options,
-    onFocus,
-    onBlur,
-    ...rest
-  },
-  forwardedRef,
-) {
-  const innerRef = useRef<HTMLSelectElement | null>(null);
-  useFocusOnError(innerRef, error, focusOnError);
-
-  const setRef = (node: HTMLSelectElement | null) => {
-    innerRef.current = node;
-    if (typeof forwardedRef === "function") forwardedRef(node);
-    else if (forwardedRef) forwardedRef.current = node;
-  };
-
+export function Select({
+  id,
+  label,
+  error,
+  helperText,
+  required,
+  disabled,
+  options,
+  touched,
+  dirty,
+  valid,
+  ...rest
+}: SelectProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <select
         ref={setRef}
         id={id}
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       >
         {options.map((o) => (
@@ -377,37 +378,29 @@ export interface DatePickerProps
   id: string;
 }
 
-export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function DatePicker(
-  {
-    id,
-    label,
-    error,
-    helperText,
-    required,
-    disabled,
-    focusOnError = true,
-    enterKeyHint,
-    autoComplete,
-    autoCapitalize,
-    autoCorrect,
-    spellCheck,
-    onFocus,
-    onBlur,
-    ...rest
-  },
-  forwardedRef,
-) {
-  const innerRef = useRef<HTMLInputElement | null>(null);
-  useFocusOnError(innerRef, error, focusOnError);
-
-  const setRef = (node: HTMLInputElement | null) => {
-    innerRef.current = node;
-    if (typeof forwardedRef === "function") forwardedRef(node);
-    else if (forwardedRef) forwardedRef.current = node;
-  };
-
+export function DatePicker({
+  id,
+  label,
+  error,
+  helperText,
+  required,
+  disabled,
+  touched,
+  dirty,
+  valid,
+  ...rest
+}: DatePickerProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <input
         ref={setRef}
         id={id}
@@ -421,11 +414,9 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>
