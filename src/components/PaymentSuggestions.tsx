@@ -49,6 +49,71 @@ export default function PaymentSuggestions({
       show: Boolean(userShare && userShare > 0n),
     },
   ];
+}
+
+function toBigIntAmount(amount: number | bigint | string): bigint {
+  if (typeof amount === "bigint") return amount;
+  if (typeof amount === "number") {
+    if (!Number.isFinite(amount)) return 0n;
+    return BigInt(Math.max(0, Math.round(amount)));
+  }
+  try {
+    return BigInt(amount);
+  } catch {
+    return 0n;
+  }
+}
+
+function buildEngineSuggestions(
+  invoice: Invoice,
+  total: bigint,
+  publicKey: string | null
+): Suggestion[] | null {
+  try {
+    const engine = createRecommendationEngine();
+    const remaining = total - invoice.funded;
+    const userShare = publicKey
+      ? invoice.recipients.find((r) => r.address === publicKey)?.amount ?? null
+      : null;
+
+    const recommendations: Recommendation[] = engine.recommend({
+      invoice,
+      total,
+      remaining,
+      publicKey,
+      userShare,
+    });
+
+    if (!Array.isArray(recommendations) || recommendations.length === 0) {
+      return null;
+    }
+
+    const suggestions = recommendations
+      .map((rec) => {
+        const amount = toBigIntAmount(rec.amount);
+        return {
+          label: rec.label,
+          amount,
+          show: amount > 0n && amount <= remaining,
+        };
+      })
+      .filter((s) => s.show);
+
+    return suggestions.length > 0 ? suggestions : null;
+  } catch {
+    return null;
+  }
+}
+
+export default function PaymentSuggestions({
+  invoice,
+  total,
+  publicKey,
+  onSuggest,
+}: Props) {
+  const engineSuggestions = buildEngineSuggestions(invoice, total, publicKey);
+  const suggestions =
+    engineSuggestions ?? buildFallbackSuggestions(invoice, total, publicKey);
 
   const visible = candidates.filter((c) => c.show);
 

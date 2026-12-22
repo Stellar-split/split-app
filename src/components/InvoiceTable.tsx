@@ -11,6 +11,10 @@ import {
   getDaysOverdue,
   type AgingBucketKey,
 } from "@/lib/invoiceAging";
+import DataTable, {
+  type DataTableColumn,
+  type DataTableSortState,
+} from "@/components/DataTable";
 
 // ── Column definitions ────────────────────────────────────────────────────────
 
@@ -67,51 +71,71 @@ function deadlineRelative(deadline: number): { text: string; urgent: boolean } {
   return { text: `in ${days}d`, urgent: false };
 }
 
+function compareInvoices(
+  a: Invoice,
+  b: Invoice,
+  column: SortColumn,
+  now: number,
+): number {
+  switch (column) {
+    case "id":
+      return Number(a.id) - Number(b.id);
+    case "amount": {
+      const ta = totalAmount(a);
+      const tb = totalAmount(b);
+      return ta > tb ? 1 : ta < tb ? -1 : 0;
+    }
+    case "funded":
+      return a.funded > b.funded ? 1 : a.funded < b.funded ? -1 : 0;
+    case "deadline":
+      return a.deadline - b.deadline;
+    case "aging": {
+      const daysA = getDaysOverdue(a.deadline);
+      const daysB = getDaysOverdue(b.deadline);
+      const ba = BUCKET_ORDER[getAgingBucket(daysA) as AgingBucketKey];
+      const bb = BUCKET_ORDER[getAgingBucket(daysB) as AgingBucketKey];
+      if (ba !== bb) return ba - bb;
+      return daysA - daysB;
+    }
+    case "status":
+      return getInvoiceDisplayStatus(a, now).localeCompare(
+        getInvoiceDisplayStatus(b, now),
+      );
+    default:
+      return 0;
+  }
+}
+
 function sortInvoices(
   invoices: Invoice[],
   { column, dir }: InvoiceTableSortState,
 ): Invoice[] {
   const list = [...invoices];
   const mul = dir === "asc" ? 1 : -1;
-  switch (column) {
-    case "id":
-      return list.sort((a, b) => mul * (Number(a.id) - Number(b.id)));
-    case "amount":
-      return list.sort((a, b) => {
-        const ta = totalAmount(a);
-        const tb = totalAmount(b);
-        return mul * (ta > tb ? 1 : ta < tb ? -1 : 0);
-      });
-    case "funded":
-      return list.sort((a, b) => {
-        return mul * (a.funded > b.funded ? 1 : a.funded < b.funded ? -1 : 0);
-      });
-    case "deadline":
-      return list.sort((a, b) => mul * (a.deadline - b.deadline));
-    case "aging": {
-      const now = Math.floor(Date.now() / 1000);
-      return list.sort((a, b) => {
-        const daysA = getDaysOverdue(a.deadline);
-        const daysB = getDaysOverdue(b.deadline);
-        const ba = BUCKET_ORDER[getAgingBucket(daysA) as AgingBucketKey];
-        const bb = BUCKET_ORDER[getAgingBucket(daysB) as AgingBucketKey];
-        if (ba !== bb) return mul * (ba - bb);
-        return mul * (daysA - daysB);
-      });
-    }
-    case "status": {
-      const now = Math.floor(Date.now() / 1000);
-      return list.sort(
-        (a, b) =>
-          mul *
-          getInvoiceDisplayStatus(a, now).localeCompare(
-            getInvoiceDisplayStatus(b, now),
-          ),
-      );
-    }
-    default:
-      return list;
-  }
+  const now = Math.floor(Date.now() / 1000);
+  return list.sort((a, b) => mul * compareInvoices(a, b, column, now));
+}
+
+function matchesQuery(
+  inv: Invoice,
+  query: string,
+  displayNumbers: Record<string, string>,
+  tagsByInvoice: Record<string, string[]>,
+  now: number,
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const displayNum = displayNumbers[inv.id] ?? inv.id;
+  const haystack = [
+    String(inv.id),
+    displayNum,
+    getInvoiceDisplayStatus(inv, now),
+    ...(tagsByInvoice[inv.id] ?? []),
+    ...inv.recipients.map((r) => r.address),
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(q);
 }
 
 // ── Status chip ───────────────────────────────────────────────────────────────
@@ -196,6 +220,10 @@ interface InvoiceTableProps {
   rowAction?: (inv: Invoice) => React.ReactNode;
   /** When set, only invoices in this aging bucket are shown */
   agingFilter?: AgingBucketKey | null;
+  /** Optional free-text filter applied across id, status, tags and recipients */
+  searchQuery?: string;
+  /** Page size for pagination (0 or omitted disables pagination) */
+  pageSize?: number;
 }
 
 /**

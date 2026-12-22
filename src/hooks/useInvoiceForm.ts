@@ -3,18 +3,16 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useInvoiceMeta } from './useInvoiceMeta';
 import { useLineItems } from './useLineItems';
+import {
+  isValidStellarAddress,
+  validateCosignerAddress,
+  validateCosignerThreshold,
+  validateCosignerList,
+  type FieldState,
+} from '../lib/formValidation';
 
 export type { LineItem } from './useLineItems';
-
-/**
- * Validates a Stellar public key (ed25519 account address).
- * Format: 'G' followed by 55 base32 characters (A-Z, 2-7).
- */
-export function isValidStellarAddress(address: string): boolean {
-  if (typeof address !== 'string') return false;
-  const trimmed = address.trim();
-  return /^G[A-Z2-7]{55}$/.test(trimmed);
-}
+export { isValidStellarAddress };
 
 export interface CosignerEntry {
   address: string;
@@ -30,9 +28,13 @@ export interface CosignerSection {
   addCosigner: (address?: string) => void;
   removeCosigner: (index: number) => void;
   updateCosigner: (index: number, address: string) => void;
+  blurCosigner: (index: number) => void;
   setThreshold: (threshold: number) => void;
+  blurThreshold: () => void;
   resetCosigners: () => void;
   validateCosigners: () => boolean;
+  cosignerFieldStates: FieldState[];
+  thresholdFieldState: FieldState;
   cosignerPayload: {
     cosigners: string[];
     cosignerThreshold: number;
@@ -45,6 +47,21 @@ function createEmptyCosigner(): CosignerEntry {
   return { address: '', error: null };
 }
 
+function createFieldState(
+  value: string,
+  error: string | null,
+  touched: boolean,
+  dirty: boolean,
+): FieldState {
+  return {
+    value,
+    error,
+    touched,
+    dirty,
+    valid: error === null,
+  };
+}
+
 /**
  * Manages the optional co-signer approval section of the invoice creation form:
  * address list state, threshold state, validation, and the create payload.
@@ -54,6 +71,10 @@ export function useCosigners(): CosignerSection {
   const [cosigners, setCosigners] = useState<CosignerEntry[]>([createEmptyCosigner()]);
   const [threshold, setThresholdState] = useState(DEFAULT_THRESHOLD);
   const [thresholdError, setThresholdError] = useState<string | null>(null);
+  const [touchedCosigners, setTouchedCosigners] = useState<boolean[]>([false]);
+  const [dirtyCosigners, setDirtyCosigners] = useState<boolean[]>([false]);
+  const [thresholdTouched, setThresholdTouched] = useState(false);
+  const [thresholdDirty, setThresholdDirty] = useState(false);
 
   const setEnabled = useCallback((next: boolean) => {
     setEnabledState(next);
@@ -61,14 +82,19 @@ export function useCosigners(): CosignerSection {
       setCosigners([createEmptyCosigner()]);
       setThresholdState(DEFAULT_THRESHOLD);
       setThresholdError(null);
+      setTouchedCosigners([false]);
+      setDirtyCosigners([false]);
+      setThresholdTouched(false);
+      setThresholdDirty(false);
     }
   }, []);
 
   const addCosigner = useCallback((address?: string) => {
-    setCosigners((prev) => [
-      ...prev,
-      { address: address ?? '', error: null },
-    ]);
+    const value = address ?? '';
+    const error = value.trim().length > 0 ? validateCosignerAddress(value) : null;
+    setCosigners((prev) => [...prev, { address: value, error }]);
+    setTouchedCosigners((prev) => [...prev, false]);
+    setDirtyCosigners((prev) => [...prev, value.length > 0]);
   }, []);
 
   const removeCosigner = useCallback((index: number) => {
@@ -77,6 +103,16 @@ export function useCosigners(): CosignerSection {
       const next = prev.filter((_, i) => i !== index);
       return next.length > 0 ? next : [createEmptyCosigner()];
     });
+    setTouchedCosigners((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const next = prev.filter((_, i) => i !== index);
+      return next.length > 0 ? next : [false];
+    });
+    setDirtyCosigners((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const next = prev.filter((_, i) => i !== index);
+      return next.length > 0 ? next : [false];
+    });
   }, []);
 
   const updateCosigner = useCallback((index: number, address: string) => {
@@ -84,33 +120,70 @@ export function useCosigners(): CosignerSection {
       if (index < 0 || index >= prev.length) return prev;
       const next = [...prev];
       const trimmed = address.trim();
-      const error =
-        trimmed.length === 0
-          ? null
-          : isValidStellarAddress(trimmed)
-            ? null
-            : 'Invalid Stellar address';
+      const error = trimmed.length === 0 ? null : validateCosignerAddress(trimmed);
       next[index] = { address: trimmed, error };
+      return next;
+    });
+    setDirtyCosigners((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const next = [...prev];
+      next[index] = true;
+      return next;
+    });
+  }, []);
+
+  const blurCosigner = useCallback((index: number) => {
+    setTouchedCosigners((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const next = [...prev];
+      next[index] = true;
+      return next;
+    });
+    setCosigners((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const next = [...prev];
+      const trimmed = next[index].address.trim();
+      const error = trimmed.length === 0 ? null : validateCosignerAddress(trimmed);
+      next[index] = { ...next[index], error };
       return next;
     });
   }, []);
 
   const setThreshold = useCallback((next: number) => {
     setThresholdState(next);
-    setThresholdError(null);
-  }, []);
+    setThresholdDirty(true);
+    const filledCount = cosigners.filter((c) => c.address.trim().length > 0).length;
+    setThresholdError(
+      filledCount > 0 ? validateCosignerThreshold(next, filledCount) : null,
+    );
+  }, [cosigners]);
+
+  const blurThreshold = useCallback(() => {
+    setThresholdTouched(true);
+    const filledCount = cosigners.filter((c) => c.address.trim().length > 0).length;
+    setThresholdError(
+      filledCount > 0 ? validateCosignerThreshold(threshold, filledCount) : null,
+    );
+  }, [cosigners, threshold]);
 
   const resetCosigners = useCallback(() => {
     setEnabledState(false);
     setCosigners([createEmptyCosigner()]);
     setThresholdState(DEFAULT_THRESHOLD);
     setThresholdError(null);
+    setTouchedCosigners([false]);
+    setDirtyCosigners([false]);
+    setThresholdTouched(false);
+    setThresholdDirty(false);
   }, []);
 
   const validateCosigners = useCallback((): boolean => {
     if (!enabled) return true;
 
     const filled = cosigners.map((c) => c.address.trim()).filter((a) => a.length > 0);
+
+    setTouchedCosigners((prev) => prev.map(() => true));
+    setThresholdTouched(true);
 
     if (filled.length === 0) {
       setCosigners((prev) =>
@@ -119,39 +192,70 @@ export function useCosigners(): CosignerSection {
       return false;
     }
 
-    let addressesValid = true;
+    const listResult = validateCosignerList(filled);
+    if (!listResult.valid) {
+      setCosigners((prev) =>
+        prev.map((c) => {
+          const trimmed = c.address.trim();
+          if (trimmed.length === 0) {
+            return { ...c, error: 'Address is required' };
+          }
+          const addressError = validateCosignerAddress(trimmed);
+          if (addressError) {
+            return { ...c, error: addressError };
+          }
+          if (listResult.error === 'Duplicate co-signer address') {
+            return { ...c, error: listResult.error };
+          }
+          return { ...c, error: null };
+        }),
+      );
+      return false;
+    }
+
     setCosigners((prev) =>
       prev.map((c) => {
         const trimmed = c.address.trim();
         if (trimmed.length === 0) {
           return { ...c, error: 'Address is required' };
         }
-        if (!isValidStellarAddress(trimmed)) {
-          addressesValid = false;
-          return { ...c, error: 'Invalid Stellar address' };
-        }
-        return { ...c, error: null };
+        return { ...c, error: validateCosignerAddress(trimmed) };
       }),
     );
 
-    if (!addressesValid) return false;
-
-    const unique = new Set(filled);
-    if (unique.size !== filled.length) {
-      setCosigners((prev) =>
-        prev.map((c) => ({ ...c, error: 'Duplicate co-signer address' })),
-      );
-      return false;
-    }
-
-    if (!Number.isInteger(threshold) || threshold < 1 || threshold > filled.length) {
-      setThresholdError(`Threshold must be between 1 and ${filled.length}`);
+    const thresholdValidation = validateCosignerThreshold(threshold, filled.length);
+    if (thresholdValidation) {
+      setThresholdError(thresholdValidation);
       return false;
     }
 
     setThresholdError(null);
     return true;
   }, [enabled, cosigners, threshold]);
+
+  const cosignerFieldStates = useMemo<FieldState[]>(
+    () =>
+      cosigners.map((c, i) =>
+        createFieldState(
+          c.address,
+          c.error,
+          touchedCosigners[i] ?? false,
+          dirtyCosigners[i] ?? false,
+        ),
+      ),
+    [cosigners, touchedCosigners, dirtyCosigners],
+  );
+
+  const thresholdFieldState = useMemo<FieldState>(
+    () =>
+      createFieldState(
+        String(threshold),
+        thresholdError,
+        thresholdTouched,
+        thresholdDirty,
+      ),
+    [threshold, thresholdError, thresholdTouched, thresholdDirty],
+  );
 
   const cosignerPayload = useMemo(() => {
     if (!enabled) return null;
@@ -174,9 +278,13 @@ export function useCosigners(): CosignerSection {
     addCosigner,
     removeCosigner,
     updateCosigner,
+    blurCosigner,
     setThreshold,
+    blurThreshold,
     resetCosigners,
     validateCosigners,
+    cosignerFieldStates,
+    thresholdFieldState,
     cosignerPayload,
   };
 }
@@ -205,9 +313,13 @@ export function useInvoiceForm() {
     addCosigner: cosignerSection.addCosigner,
     removeCosigner: cosignerSection.removeCosigner,
     updateCosigner: cosignerSection.updateCosigner,
+    blurCosigner: cosignerSection.blurCosigner,
     setCosignerThreshold: cosignerSection.setThreshold,
+    blurCosignerThreshold: cosignerSection.blurThreshold,
     resetCosigners: cosignerSection.resetCosigners,
     validateCosigners: cosignerSection.validateCosigners,
+    cosignerFieldStates: cosignerSection.cosignerFieldStates,
+    thresholdFieldState: cosignerSection.thresholdFieldState,
     cosignerPayload: cosignerSection.cosignerPayload,
   };
 }
