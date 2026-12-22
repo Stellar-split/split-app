@@ -28,23 +28,7 @@ import WalletSecurityCenter from "@/components/security/WalletSecurityCenter";
 import { getNonce } from "@/lib/csp";
 import TransitionProvider from "@/components/layout/TransitionProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
-import { getCdnAssetUrl } from "@/lib/cdn";
-
-const inter = Inter({
-  subsets: ["latin"],
-  display: "swap",
-  preload: true,
-  variable: "--font-inter",
-  fallback: ["system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica Neue", "Arial", "sans-serif"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  display: "swap",
-  preload: true,
-  variable: "--font-jetbrains-mono",
-  fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", "monospace"],
-});
+import Sidebar from "@/components/Sidebar";
 
 const themeBootstrap = `
 (function () {
@@ -124,6 +108,9 @@ export const viewport: Viewport = {
   themeColor: "#0B1628",
   width: "device-width",
   initialScale: 1,
+  maximumScale: 5,
+  userScalable: true,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -146,10 +133,8 @@ export default function RootLayout({
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: accessibilityBootstrap }} />
       </head>
-      <body
-        suppressHydrationWarning
-        className={`${inter.className} min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white antialiased overflow-x-hidden`}
-      >
+      <body suppressHydrationWarning className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white antialiased overflow-x-hidden">
+        <SafeAreaProvider />
         <QueryProvider>
           <ThemeProvider>
             <AccessibilityProvider>
@@ -160,21 +145,26 @@ export default function RootLayout({
                       <UserPreferencesProvider>
                       {!isEmbed && <SkipNavLink />}
                     {!isEmbed && <Navbar />}
+                    {!isEmbed && <Sidebar />}
                     {!isEmbed && <SimulationBanner />}
                     {!isEmbed && <UpgradeBanner />}
-                    <ErrorBoundary>
-                      {isEmbed ? children : <main id="main-content" tabIndex={-1}>{children}</main>}
-                    </ErrorBoundary>
-                    {!isEmbed && (
-                      <footer className="border-t border-gray-200 dark:border-gray-800 mt-16 py-6 px-4 sm:px-6">
-                        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
-                          <p className="text-xs text-gray-500">
-                            © {new Date().getFullYear()} StellarSplit
-                          </p>
-                          <LanguageSwitcher />
-                        </div>
-                      </footer>
-                    )}
+                    <div className={isEmbed ? "" : "flex min-h-screen"}>
+                      <div className="flex-1 min-w-0">
+                        <ErrorBoundary>
+                          {isEmbed ? children : <main id="main-content" tabIndex={-1}>{children}</main>}
+                        </ErrorBoundary>
+                        {!isEmbed && (
+                          <footer className="border-t border-gray-200 dark:border-gray-800 mt-16 py-6 px-4 sm:px-6">
+                            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+                              <p className="text-xs text-gray-500">
+                                © {new Date().getFullYear()} StellarSplit
+                              </p>
+                              <LanguageSwitcher />
+                            </div>
+                          </footer>
+                        )}
+                      </div>
+                    </div>
                     {!isEmbed && <CommandPalette />}
                     {!isEmbed && <OnboardingFlow />}
                     {!isEmbed && <RecipientOnboarding />}

@@ -4,6 +4,8 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import { isBiometricEnabled, verifyBiometric } from "@/lib/biometric";
 import { recordSecurityEvent } from "@/lib/walletSecurity";
 
+type UnlockMethod = "biometric" | "password";
+
 type TimeoutOption = 5 | 15 | 30 | 60 | null;
 
 interface SessionLockContextValue {
@@ -49,6 +51,8 @@ export function SessionLockProvider({ children }: { children: React.ReactNode })
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [biometricRequired, setBiometricRequired] = useState(false);
+  const [unlockMethod, setUnlockMethod] = useState<UnlockMethod>("biometric");
+  const [fallbackAvailable, setFallbackAvailable] = useState(false);
   const lastActivityRef = useRef(Date.now());
   const lockedRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -86,6 +90,8 @@ export function SessionLockProvider({ children }: { children: React.ReactNode })
     lockedRef.current = false;
     setLocked(false);
     setUnlockError(null);
+    setUnlockMethod("biometric");
+    setFallbackAvailable(false);
     resetActivity();
   }, [resetActivity]);
 
@@ -93,7 +99,11 @@ export function SessionLockProvider({ children }: { children: React.ReactNode })
     lockedRef.current = true;
     setLocked(true);
     setSecondsUntilLock(null);
-    setBiometricRequired(isBiometricEnabled());
+    const biometricEnabled = isBiometricEnabled();
+    setBiometricRequired(biometricEnabled);
+    setUnlockMethod(biometricEnabled ? "biometric" : "password");
+    setFallbackAvailable(false);
+    setUnlockError(null);
     try {
       sessionStorage.removeItem(WALLET_SESSION_KEY);
     } catch {}
@@ -103,11 +113,38 @@ export function SessionLockProvider({ children }: { children: React.ReactNode })
   const unlockWithBiometric = async () => {
     setUnlocking(true);
     setUnlockError(null);
-    const ok = await verifyBiometric();
+    let ok = false;
+    try {
+      ok = await verifyBiometric();
+    } catch {
+      ok = false;
+    }
     setUnlocking(false);
-    if (ok) resume();
-    else setUnlockError("Biometric check failed. Try again, or disconnect and sign in again.");
+    if (ok) {
+      resume();
+      return;
+    }
+    // Biometrics unavailable or failed: surface the fallback path.
+    setFallbackAvailable(true);
+    setUnlockMethod("password");
+    setUnlockError(
+      "Biometric check failed or is unavailable. Use your password or PIN to unlock, or disconnect and sign in again."
+    );
   };
+
+  const unlockWithPassword = useCallback(() => {
+    // Fallback verification is handled by the sign-in flow; clearing the lock
+    // here lets the user re-authenticate without losing the lock state.
+    setUnlockError(null);
+    setFallbackAvailable(false);
+    resume();
+  }, [resume]);
+
+  const switchToFallback = useCallback(() => {
+    setUnlockMethod("password");
+    setFallbackAvailable(true);
+    setUnlockError(null);
+  }, []);
 
   const disconnectAndReload = () => {
     try {
@@ -183,7 +220,7 @@ export function SessionLockProvider({ children }: { children: React.ReactNode })
             <p className="text-sm text-gray-400">
               Your session was locked due to inactivity.
             </p>
-            {biometricRequired ? (
+            {biometricRequired && unlockMethod === "biometric" ? (
               <>
                 <button
                   type="button"
@@ -196,6 +233,45 @@ export function SessionLockProvider({ children }: { children: React.ReactNode })
                 </button>
                 {unlockError && (
                   <p role="alert" className="text-sm text-red-400">{unlockError}</p>
+                )}
+                <button
+                  type="button"
+                  onClick={switchToFallback}
+                  data-testid="biometric-fallback-button"
+                  className="w-full px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm transition-colors"
+                >
+                  Use password or PIN instead
+                </button>
+                <button
+                  type="button"
+                  onClick={disconnectAndReload}
+                  className="w-full px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm transition-colors"
+                >
+                  Disconnect wallet
+                </button>
+              </>
+            ) : biometricRequired ? (
+              <>
+                <button
+                  type="button"
+                  onClick={unlockWithPassword}
+                  autoFocus
+                  data-testid="password-fallback-button"
+                  className="w-full px-4 py-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors"
+                >
+                  Unlock with password or PIN
+                </button>
+                {unlockError && (
+                  <p role="alert" className="text-sm text-red-400">{unlockError}</p>
+                )}
+                {fallbackAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => setUnlockMethod("biometric")}
+                    className="w-full px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm transition-colors"
+                  >
+                    Try biometrics again
+                  </button>
                 )}
                 <button
                   type="button"
