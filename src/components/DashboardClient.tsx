@@ -1,17 +1,15 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { splitClient } from "@/lib/stellar";
 import { getFreighterPublicKey } from "@/lib/freighter";
 import InvoiceSearch from "@/components/InvoiceSearch";
 import InvoiceCard from "@/components/InvoiceCard";
-import ActivityFeed from "@/components/ActivityFeed";
 import { useActivityFeed } from "@/hooks/useActivityFeed";
-import InvoiceShareQRModal from "@/components/InvoiceShareQRModal";
 import { SkeletonCard } from "@/components/Skeleton";
-import BatchPayModal from "@/components/BatchPayModal";
 import StatusFilterChips from "@/components/invoice/StatusFilterChips";
 import DateRangeFilter from "@/components/invoice/DateRangeFilter";
 import { setBulkReminders, type BulkReminderResult } from "@/lib/reminders";
@@ -22,7 +20,6 @@ import { useInfiniteInvoices } from "@/hooks/useInfiniteInvoices";
 import InvoiceListSentinel from "@/components/InvoiceListSentinel";
 import ScrollToTopButton from "@/components/ScrollToTopButton";
 import { useInvoiceSelection } from "@/hooks/useInvoiceSelection";
-import BulkActionToolbar from "@/components/invoice/BulkActionToolbar";
 import {
   DASHBOARD_PRESETS,
   SORT_OPTIONS,
@@ -37,10 +34,61 @@ import {
 } from "@/lib/dashboardFilters";
 import { useInvoiceTags } from "@/hooks/useInvoiceTags";
 import { invoiceHasTag } from "@/lib/invoiceTags";
-import InvoiceTable from "@/components/InvoiceTable";
-import FilterPresetDropdown from "@/components/invoices/FilterPresetDropdown";
-import AdvancedSortSelect from "@/components/invoices/AdvancedSortSelect";
 import { apiFetch } from "@/lib/apiClient";
+
+// ── Lazy-loaded heavy components (code splitting) ────────────────────────────
+
+const InvoiceTable = dynamic(() => import("@/components/InvoiceTable"), {
+  loading: () => (
+    <div className="flex flex-col gap-4">
+      {[...Array(4)].map((_, i) => (
+        <SkeletonCard key={i} />
+      ))}
+    </div>
+  ),
+});
+
+const BatchPayModal = dynamic(() => import("@/components/BatchPayModal"), {
+  ssr: false,
+  loading: () => null,
+});
+
+const InvoiceShareQRModal = dynamic(
+  () => import("@/components/InvoiceShareQRModal"),
+  {
+    ssr: false,
+    loading: () => null,
+  },
+);
+
+const ActivityFeed = dynamic(() => import("@/components/ActivityFeed"), {
+  ssr: false,
+  loading: () => null,
+});
+
+const BulkActionToolbar = dynamic(
+  () => import("@/components/invoice/BulkActionToolbar"),
+  {
+    ssr: false,
+    loading: () => null,
+  },
+);
+
+const FilterPresetDropdown = dynamic(
+  () => import("@/components/invoices/FilterPresetDropdown"),
+  {
+    ssr: false,
+    loading: () => null,
+  },
+);
+
+const AdvancedSortSelect = dynamic(
+  () => import("@/components/invoices/AdvancedSortSelect"),
+  {
+    ssr: false,
+    loading: () => null,
+  },
+);
 
 // ── URL helpers ──────────────────────────────────────────────────────────────
 

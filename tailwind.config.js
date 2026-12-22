@@ -47,6 +47,45 @@ module.exports = {
         '18':  '4.5rem',
         '22':  '5.5rem',
         '26':  '6.5rem',
+        'touch': '44px',
+        'touch-sm': '40px',
+        'touch-lg': '48px',
+        'safe-top': 'env(safe-area-inset-top, 0px)',
+        'safe-right': 'env(safe-area-inset-right, 0px)',
+        'safe-bottom': 'env(safe-area-inset-bottom, 0px)',
+        'safe-left': 'env(safe-area-inset-left, 0px)',
+      },
+      minHeight: {
+        'touch': '44px',
+        'touch-sm': '40px',
+        'touch-lg': '48px',
+      },
+      minWidth: {
+        'touch': '44px',
+        'touch-sm': '40px',
+        'touch-lg': '48px',
+      },
+      transitionDuration: {
+        'sidebar': '250ms',
+        'sidebar-fast': '150ms',
+        'sidebar-slow': '350ms',
+      },
+      transitionTimingFunction: {
+        'sidebar': 'cubic-bezier(0.4, 0, 0.2, 1)',
+      },
+      keyframes: {
+        'sidebar-in': {
+          '0%': { transform: 'translateX(-100%)', opacity: '0' },
+          '100%': { transform: 'translateX(0)', opacity: '1' },
+        },
+        'sidebar-out': {
+          '0%': { transform: 'translateX(0)', opacity: '1' },
+          '100%': { transform: 'translateX(-100%)', opacity: '0' },
+        },
+      },
+      animation: {
+        'sidebar-in': 'sidebar-in 250ms cubic-bezier(0.4, 0, 0.2, 1) both',
+        'sidebar-out': 'sidebar-out 250ms cubic-bezier(0.4, 0, 0.2, 1) both',
       },
       borderRadius: {
         'sm':  '0.375rem',
@@ -68,5 +107,41 @@ module.exports = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    function ({ addUtilities }) {
+      addUtilities({
+        '.pt-safe': { paddingTop: 'env(safe-area-inset-top, 0px)' },
+        '.pr-safe': { paddingRight: 'env(safe-area-inset-right, 0px)' },
+        '.pb-safe': { paddingBottom: 'env(safe-area-inset-bottom, 0px)' },
+        '.pl-safe': { paddingLeft: 'env(safe-area-inset-left, 0px)' },
+        '.px-safe': {
+          paddingLeft: 'env(safe-area-inset-left, 0px)',
+          paddingRight: 'env(safe-area-inset-right, 0px)',
+        },
+        '.py-safe': {
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        },
+        '.p-safe': {
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingRight: 'env(safe-area-inset-right, 0px)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          paddingLeft: 'env(safe-area-inset-left, 0px)',
+        },
+        '.mt-safe': { marginTop: 'env(safe-area-inset-top, 0px)' },
+        '.mb-safe': { marginBottom: 'env(safe-area-inset-bottom, 0px)' },
+        '.touch-target': {
+          minHeight: '44px',
+          minWidth: '44px',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
+        '.touch-manipulation': {
+          touchAction: 'manipulation',
+          WebkitTapHighlightColor: 'transparent',
+        },
+      });
+    },
+  ],
 };
