@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useBreakpoint, useSwipe } from "@/hooks/useResponsive";
+import { useBreakpoint, useSwipe, usePinch, useLongPress } from "@/hooks/useResponsive";
 
 export interface NavItem {
   href: string;
@@ -18,11 +18,24 @@ export interface NavItem {
 export default function ResponsiveLayout({ nav, title, children }: { nav: NavItem[]; title: string; children: ReactNode }) {
   const { isDesktop } = useBreakpoint();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const swipe = useSwipe({
     onSwipe: (dir) => {
       if (isDesktop) return;
       if (dir === "right") setDrawerOpen(true);
       if (dir === "left") setDrawerOpen(false);
+    },
+  });
+  const pinch = usePinch({
+    onPinch: (scale) => {
+      if (isDesktop) return;
+      setZoom((prev) => Math.min(2, Math.max(0.75, prev * scale)));
+    },
+  });
+  const longPress = useLongPress({
+    onLongPress: () => {
+      if (isDesktop) return;
+      setDrawerOpen(true);
     },
   });
 
@@ -51,7 +64,14 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
   }
 
   return (
-    <div className="flex min-h-screen flex-col" data-layout="mobile" {...swipe}>
+    <div
+      className="flex min-h-screen flex-col"
+      data-layout="mobile"
+      data-zoom={zoom}
+      {...swipe}
+      {...pinch}
+      {...longPress}
+    >
       <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3">
         <button
           type="button"
@@ -72,6 +92,9 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
             aria-label="Menu"
             className="h-full w-72 max-w-[85vw] bg-white dark:bg-gray-900 p-4"
             onClick={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
           >
             <button type="button" aria-label="Close menu" className="mb-2 min-h-[44px] min-w-[44px]" onClick={() => setDrawerOpen(false)}>
               ✕
@@ -80,7 +103,9 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
           </nav>
         </div>
       )}
-      <main className="flex-1 px-4 py-4 pb-20">{children}</main>
+      <main className="flex-1 px-4 py-4 pb-20" style={{ touchAction: "pan-y pinch-zoom" }}>
+        {children}
+      </main>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 pb-[env(safe-area-inset-bottom)]">
         <ul className="flex justify-around">
           {nav.slice(0, 4).map((item) => (
