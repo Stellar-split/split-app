@@ -188,6 +188,16 @@ export default function Navbar() {
         triggerRef={toggleRef}
         links={NAV_LINKS}
       />
+
+      {/* Bottom navigation bar for mobile viewports */}
+      {isMobile && (
+        <MobileBottomNav
+          links={NAV_LINKS}
+          pathname={pathname}
+          onOpenMenu={() => setSidebarOpen(true)}
+          menuOpen={sidebarOpen}
+        />
+      )}
     </>
   );
 }

@@ -130,6 +130,37 @@ export function ResponsiveFlex({
  * 44 px touch targets and a menu drawer, opened from the menu button or by
  * swiping right from anywhere on the page, and closed by swiping left.
  */
+const STORAGE_KEY = "responsive-layout:mobile-nav";
+
+interface PersistedNavState {
+  activeHref: string | null;
+  drawerOpen: boolean;
+}
+
+function readPersistedState(): PersistedNavState {
+  if (typeof window === "undefined") return { activeHref: null, drawerOpen: false };
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return { activeHref: null, drawerOpen: false };
+    const parsed = JSON.parse(raw) as Partial<PersistedNavState>;
+    return {
+      activeHref: typeof parsed.activeHref === "string" ? parsed.activeHref : null,
+      drawerOpen: parsed.drawerOpen === true,
+    };
+  } catch {
+    return { activeHref: null, drawerOpen: false };
+  }
+}
+
+function writePersistedState(state: PersistedNavState) {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Storage may be unavailable (private mode, quota); state still works in memory.
+  }
+}
+
 export default function ResponsiveLayout({ nav, title, children }: { nav: NavItem[]; title: string; children: ReactNode }) {
   const { isDesktop } = useBreakpoint();
   const safeArea = useSafeArea();
@@ -138,8 +169,8 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
   const swipe = useSwipe({
     onSwipe: (dir) => {
       if (isDesktop) return;
-      if (dir === "right") setDrawerOpen(true);
-      if (dir === "left") setDrawerOpen(false);
+      if (dir === "right") openDrawer();
+      if (dir === "left") closeDrawer();
     },
   });
   const pinch = usePinch({
@@ -185,7 +216,7 @@ export default function ResponsiveLayout({ nav, title, children }: { nav: NavIte
           aria-expanded={drawerOpen}
           aria-controls="mobile-drawer"
           className="min-h-[44px] min-w-[44px] rounded-lg"
-          onClick={() => setDrawerOpen(true)}
+          onClick={openDrawer}
         >
           ☰
         </button>

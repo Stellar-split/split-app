@@ -78,6 +78,81 @@ const renderWidgetContent = (widget: WidgetConfig, value: unknown): React.ReactN
   }
 };
 
+interface DashboardWidgetProps {
+  widget: WidgetConfig;
+  value: unknown;
+  isEditing: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  onMoveUp: (id: string) => void;
+  onMoveDown: (id: string) => void;
+  onToggleVisibility: (id: string) => void;
+  onRemove: (id: string) => void;
+}
+
+const DashboardWidget = React.memo<DashboardWidgetProps>(
+  ({
+    widget,
+    value,
+    isEditing,
+    isFirst,
+    isLast,
+    onMoveUp,
+    onMoveDown,
+    onToggleVisibility,
+    onRemove,
+  }) => (
+    <div
+      className={`dashboard-widget dashboard-widget-${widget.type}`}
+      data-testid={`widget-${widget.id}`}
+      style={{ display: widget.visible === false ? 'none' : undefined }}
+    >
+      <div className="dashboard-widget-header">
+        <h2 className="dashboard-widget-title">{widget.title}</h2>
+        {isEditing && (
+          <div className="dashboard-widget-controls">
+            <button
+              type="button"
+              aria-label={`Move ${widget.title} up`}
+              onClick={() => onMoveUp(widget.id)}
+              disabled={isFirst}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              aria-label={`Move ${widget.title} down`}
+              onClick={() => onMoveDown(widget.id)}
+              disabled={isLast}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              aria-label={`Toggle ${widget.title} visibility`}
+              onClick={() => onToggleVisibility(widget.id)}
+            >
+              {widget.visible === false ? 'Show' : 'Hide'}
+            </button>
+            <button
+              type="button"
+              aria-label={`Remove ${widget.title}`}
+              onClick={() => onRemove(widget.id)}
+            >
+              Remove
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="dashboard-widget-body">
+        {renderWidgetContent(widget, value)}
+      </div>
+    </div>
+  )
+);
+
+DashboardWidget.displayName = 'DashboardWidget';
+
 export const Dashboard: React.FC<DashboardProps> = ({
   initialDashboard,
   dataProvider,
@@ -210,11 +285,39 @@ export const Dashboard: React.FC<DashboardProps> = ({
     [updateDashboard]
   );
 
+  const moveWidgetUp = useCallback(
+    (id: string) => moveWidget(id, -1),
+    [moveWidget]
+  );
+
+  const moveWidgetDown = useCallback(
+    (id: string) => moveWidget(id, 1),
+    [moveWidget]
+  );
+
   const renameDashboard = useCallback(
     (name: string) => {
       updateDashboard((prev) => ({ ...prev, name }));
     },
     [updateDashboard]
+  );
+
+  const toggleEditing = useCallback(() => setIsEditing((v) => !v), []);
+
+  const handleWidgetTitleChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => setNewWidgetTitle(e.target.value),
+    []
+  );
+
+  const handleWidgetTypeChange = useCallback(
+    (e: React.ChangeEvent<HTMLSelectElement>) =>
+      setNewWidgetType(e.target.value as WidgetType),
+    []
+  );
+
+  const handleDashboardNameChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => renameDashboard(e.target.value),
+    [renameDashboard]
   );
 
   const orderedWidgets = useMemo(
@@ -225,6 +328,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     [dashboard.widgets]
   );
 
+  const visibleWidgets = useMemo(
+    () => orderedWidgets.filter((w) => w.visible !== false),
+    [orderedWidgets]
+  );
+
   return (
     <div className="dashboard" data-testid="dashboard">
       <header className="dashboard-header">
@@ -233,7 +341,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             className="dashboard-name-input"
             aria-label="Dashboard name"
             value={dashboard.name}
-            onChange={(e) => renameDashboard(e.target.value)}
+            onChange={handleDashboardNameChange}
           />
         ) : (
           <h1 className="dashboard-title">{dashboard.name}</h1>
@@ -241,7 +349,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="dashboard-actions">
           <button
             type="button"
-            onClick={() => setIsEditing((v) => !v)}
+            onClick={toggleEditing}
           >
             {isEditing ? 'Done' : 'Customize'}
           </button>
@@ -262,12 +370,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
             aria-label="Widget title"
             placeholder="Widget title"
             value={newWidgetTitle}
-            onChange={(e) => setNewWidgetTitle(e.target.value)}
+            onChange={handleWidgetTitleChange}
           />
           <select
             aria-label="Widget type"
             value={newWidgetType}
-            onChange={(e) => setNewWidgetType(e.target.value as WidgetType)}
+            onChange={handleWidgetTypeChange}
           >
             <option value="metric">Metric</option>
             <option value="chart">Chart</option>
@@ -281,57 +389,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
       )}
 
       <div className="dashboard-widgets">
-        {orderedWidgets.length === 0 && (
+        {visibleWidgets.length === 0 && (
           <p className="dashboard-empty">No widgets yet.</p>
         )}
         {orderedWidgets.map((widget, index) => (
-          <div
+          <DashboardWidget
             key={widget.id}
-            className={`dashboard-widget dashboard-widget-${widget.type}`}
-            data-testid={`widget-${widget.id}`}
-            style={{ display: widget.visible === false ? 'none' : undefined }}
-          >
-            <div className="dashboard-widget-header">
-              <h2 className="dashboard-widget-title">{widget.title}</h2>
-              {isEditing && (
-                <div className="dashboard-widget-controls">
-                  <button
-                    type="button"
-                    aria-label={`Move ${widget.title} up`}
-                    onClick={() => moveWidget(widget.id, -1)}
-                    disabled={index === 0}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Move ${widget.title} down`}
-                    onClick={() => moveWidget(widget.id, 1)}
-                    disabled={index === orderedWidgets.length - 1}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Toggle ${widget.title} visibility`}
-                    onClick={() => toggleWidgetVisibility(widget.id)}
-                  >
-                    {widget.visible === false ? 'Show' : 'Hide'}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${widget.title}`}
-                    onClick={() => removeWidget(widget.id)}
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="dashboard-widget-body">
-              {renderWidgetContent(widget, data[widget.id])}
-            </div>
-          </div>
+            widget={widget}
+            value={data[widget.id]}
+            isEditing={isEditing}
+            isFirst={index === 0}
+            isLast={index === orderedWidgets.length - 1}
+            onMoveUp={moveWidgetUp}
+            onMoveDown={moveWidgetDown}
+            onToggleVisibility={toggleWidgetVisibility}
+            onRemove={removeWidget}
+          />
         ))}
       </div>
     </div>
