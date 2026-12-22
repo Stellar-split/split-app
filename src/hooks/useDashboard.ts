@@ -92,6 +92,11 @@ export function useDashboard(options: UseDashboardOptions = {}): UseDashboardRes
   const fetchDataRef = useRef(fetchData);
   fetchDataRef.current = fetchData;
 
+  // Keep a ref to the latest widgets so `refresh` can stay referentially stable
+  // while still reading the current widget list when invoked.
+  const widgetsRef = useRef(dashboard.widgets);
+  widgetsRef.current = dashboard.widgets;
+
   useEffect(() => {
     saveDashboard(storageKey, dashboard);
   }, [dashboard, storageKey]);
@@ -103,7 +108,7 @@ export function useDashboard(options: UseDashboardOptions = {}): UseDashboardRes
     setError(null);
     try {
       const entries = await Promise.all(
-        dashboard.widgets.map(async (widget) => {
+        widgetsRef.current.map(async (widget) => {
           const value = await fetcher(widget);
           return [widget.id, value] as const;
         }),
@@ -114,7 +119,7 @@ export function useDashboard(options: UseDashboardOptions = {}): UseDashboardRes
     } finally {
       setLoading(false);
     }
-  }, [dashboard.widgets]);
+  }, []);
 
   useEffect(() => {
     if (!fetchDataRef.current) return;
@@ -158,6 +163,7 @@ export function useDashboard(options: UseDashboardOptions = {}): UseDashboardRes
       updatedAt: Date.now(),
     }));
     setData((prev) => {
+      if (!(widgetId in prev)) return prev;
       const next = { ...prev };
       delete next[widgetId];
       return next;
@@ -166,25 +172,42 @@ export function useDashboard(options: UseDashboardOptions = {}): UseDashboardRes
 
   const updateWidget = useCallback(
     (widgetId: string, updates: Partial<WidgetConfig>) => {
-      setDashboard((prev) => ({
-        ...prev,
-        widgets: prev.widgets.map((w) =>
-          w.id === widgetId ? { ...w, ...updates } : w,
-        ),
-        updatedAt: Date.now(),
-      }));
+      setDashboard((prev) => {
+        const index = prev.widgets.findIndex((w) => w.id === widgetId);
+        if (index === -1) return prev;
+        const current = prev.widgets[index];
+        const nextWidget = { ...current, ...updates };
+        const isUnchanged = (Object.keys(updates) as Array<keyof WidgetConfig>).every(
+          (key) => current[key] === nextWidget[key],
+        );
+        if (isUnchanged) return prev;
+        const widgets = prev.widgets.slice();
+        widgets[index] = nextWidget;
+        return { ...prev, widgets, updatedAt: Date.now() };
+      });
     },
     [],
   );
 
   const updateDashboard = useCallback((updates: Partial<DashboardConfig>) => {
-    setDashboard((prev) => ({ ...prev, ...updates, updatedAt: Date.now() }));
+    setDashboard((prev) => {
+      const isUnchanged = (Object.keys(updates) as Array<keyof DashboardConfig>).every(
+        (key) => prev[key] === updates[key],
+      );
+      if (isUnchanged) return prev;
+      return { ...prev, ...updates, updatedAt: Date.now() };
+    });
   }, []);
 
   const customize = useCallback((layout: Record<string, unknown>) => {
-    setDashboard((prev) => ({ ...prev, layout, updatedAt: Date.now() }));
+    setDashboard((prev) => {
+      if (prev.layout === layout) return prev;
+      return { ...prev, layout, updatedAt: Date.now() };
+    });
   }, []);
 
+  // Actions are all referentially stable (empty dependency arrays), so the
+  // result object only needs to be recreated when state values change.
   return useMemo(
     () => ({
       dashboard,
@@ -199,19 +222,7 @@ export function useDashboard(options: UseDashboardOptions = {}): UseDashboardRes
       refresh,
       customize,
     }),
-    [
-      dashboard,
-      data,
-      loading,
-      error,
-      createDashboard,
-      addWidget,
-      removeWidget,
-      updateWidget,
-      updateDashboard,
-      refresh,
-      customize,
-    ],
+    [dashboard, data, loading, error],
   );
 }
 

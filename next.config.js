@@ -1,5 +1,9 @@
+// Bundle analysis: run `ANALYZE=true npm run build` to open the analyzer
+// dashboard and emit detailed size reports for the client/server bundles.
 const withBundleAnalyzer = require('@next/bundle-analyzer')({
   enabled: process.env.ANALYZE === 'true',
+  openAnalyzer: process.env.ANALYZE === 'true',
+  analyzerMode: process.env.ANALYZE === 'true' ? 'server' : 'disabled',
 });
 const { withSentryConfig } = require('@sentry/nextjs');
 const withPWA = require('@ducanh2912/next-pwa').default({
@@ -24,13 +28,49 @@ const nextConfig = {
   // fingerprints these files with content hashes, so swapping the prefix on
   // deploy is automatic cache-busting / versioning — no manual query strings.
   assetPrefix: cdnAssetPrefix,
+  // Inline critical font CSS and preload fonts used by next/font, avoiding
+  // render-blocking font requests and layout shift on first paint.
+  optimizeFonts: true,
   experimental: {
+    // Preload fonts declared via next/font so they start downloading as soon
+    // as the document head is parsed.
+    optimizePackageImports: ['next/font'],
     serverComponentsExternalPackages: ['@stellar/stellar-sdk', '@vercel/blob'],
+    // Tree-shake large barrel-file packages so only the icons/components
+    // actually imported end up in the client bundle.
+    optimizePackageImports: [
+      'lucide-react',
+      'react-icons',
+      '@heroicons/react',
+      'date-fns',
+      'lodash',
+      'recharts',
+      'framer-motion',
+    ],
   },
+  // Rewrite barrel imports to direct per-module paths at compile time.
+  modularizeImports: {
+    'lodash': {
+      transform: 'lodash/{{member}}',
+    },
+    'date-fns': {
+      transform: 'date-fns/{{member}}',
+    },
+  },
+  // Emit production source maps so Sentry can upload them; they are hidden
+  // from the client bundle via `hideSourceMaps` below.
+  productionBrowserSourceMaps: true,
   images: {
     // Serve modern formats where the browser supports them; falls back
-    // automatically for browsers that don't.
-    formats: ["image/webp"],
+    // automatically for browsers that don't. AVIF is tried first for the
+    // best compression, then WebP, then the original format.
+    formats: ['image/avif', 'image/webp'],
+    // Responsive breakpoints used to generate srcset candidates for
+    // next/image so devices only download an appropriately sized image.
+    deviceSizes: [320, 420, 640, 768, 1024, 1280, 1536, 1920, 2048, 3840],
+    imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
+    // Keep optimized images cached for 60 days on the CDN.
+    minimumCacheTTL: 60 * 60 * 24 * 60,
     // Recipient avatars fall back to Gravatar; served unoptimized so no image
     // requests are proxied through the Next.js optimizer.
     remotePatterns: [
@@ -99,6 +139,24 @@ const nextConfig = {
           { key: "Cache-Control", value: "private, max-age=0, must-revalidate" },
         ],
       },
+      {
+        // CDN cache invalidation endpoint: never cache the purge trigger so
+        // each request reaches the origin and can evict stale edge entries.
+        source: "/api/cdn/invalidate",
+        headers: [
+          { key: "Cache-Control", value: "no-store, no-cache, must-revalidate" },
+          { key: "CDN-Cache-Control", value: "no-store" },
+        ],
+      },
+      {
+        // Font files are content-addressed by next/font; cache them for a year
+        // and allow cross-origin use from the CDN asset prefix.
+        source: "/_next/static/media/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+          { key: "Access-Control-Allow-Origin", value: "*" },
+        ],
+      },
     ];
   },
   webpack: (config, { isServer }) => {
@@ -124,6 +182,55 @@ const nextConfig = {
       ...config.resolve.alias,
       '@apm-js-collab/tracing-hooks': false,
     };
+
+    // Split vendor code into long-lived, cacheable chunks and keep route
+    // chunks small so a change to app code doesn't invalidate vendor caches.
+    if (!isServer) {
+      config.optimization = {
+        ...config.optimization,
+        splitChunks: {
+          chunks: 'all',
+          minSize: 20_000,
+          maxAsyncRequests: 30,
+          maxInitialRequests: 30,
+          cacheGroups: {
+            default: false,
+            vendors: false,
+            framework: {
+              name: 'framework',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler|next)[\\/]/,
+              priority: 40,
+              enforce: true,
+            },
+            stellar: {
+              name: 'stellar',
+              test: /[\\/]node_modules[\\/]@stellar[\\/]/,
+              priority: 30,
+              enforce: true,
+            },
+            ui: {
+              name: 'ui',
+              test: /[\\/]node_modules[\\/](lucide-react|react-icons|@heroicons|framer-motion)[\\/]/,
+              priority: 25,
+              enforce: true,
+            },
+            vendors: {
+              name: 'vendors',
+              test: /[\\/]node_modules[\\/]/,
+              priority: 10,
+              reuseExistingChunk: true,
+            },
+            common: {
+              name: 'common',
+              minChunks: 2,
+              priority: 5,
+              reuseExistingChunk: true,
+            },
+          },
+        },
+      };
+    }
+
     return config;
   },
 };

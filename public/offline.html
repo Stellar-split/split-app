@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#4f46e5" />
+    <meta name="robots" content="noindex" />
     <title>Offline — StellarSplit</title>
     <style>
       * {
@@ -53,6 +54,11 @@
       a:hover {
         background: #6366f1;
       }
+      .hint {
+        font-size: 0.8rem;
+        color: #6b7280;
+        margin-bottom: 1.25rem;
+      }
     </style>
   </head>
   <body>
@@ -62,7 +68,11 @@
         You&rsquo;re offline. Cached pages may still work&mdash;reconnect to sync
         invoices and payments.
       </p>
-      <a href="/">Back to home</a>
+      <p class="hint">
+        This page is served from the service worker cache, so no network
+        connection is required to see it.
+      </p>
+      <a href="/" rel="noopener">Back to home</a>
     </div>
   </body>
 </html>

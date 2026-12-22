@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { memo, useState, useCallback, useMemo, useEffect, useRef } from "react";
 import type { Invoice } from "@stellar-split/sdk";
 import { formatAmount } from "@stellar-split/sdk";
 import { getInvoiceDisplayStatus } from "@/lib/dashboardFilters";
@@ -149,7 +149,7 @@ const STATUS_STYLES: Record<string, string> = {
   Refunded: "bg-gray-500/20 text-gray-400",
 };
 
-function StatusChip({ status }: { status: string }) {
+const StatusChip = memo(function StatusChip({ status }: { status: string }) {
   const style = STATUS_STYLES[status] ?? "bg-gray-500/20 text-gray-400";
   return (
     <span
@@ -159,7 +159,51 @@ function StatusChip({ status }: { status: string }) {
       {status}
     </span>
   );
+});
+
+// ── Sort header button ────────────────────────────────────────────────────────
+
+interface SortHeaderProps {
+  column: SortColumn;
+  label: string;
+  sort: InvoiceTableSortState;
+  onSort: (col: SortColumn) => void;
+  className?: string;
 }
+
+const SortHeader = memo(function SortHeader({ column, label, sort, onSort, className = "" }: SortHeaderProps) {
+  const isActive = sort.column === column;
+  const icon =
+    isActive ? (sort.dir === "asc" ? "↑" : "↓") : "↕";
+
+  const handleClick = useCallback(() => onSort(column), [onSort, column]);
+
+  return (
+    <th
+      scope="col"
+      className={`text-left px-4 py-3 ${className}`}
+      aria-sort={
+        isActive ? (sort.dir === "asc" ? "ascending" : "descending") : "none"
+      }
+    >
+      <button
+        type="button"
+        onClick={handleClick}
+        className={[
+          "inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wide transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded",
+          isActive
+            ? "text-indigo-400"
+            : "text-gray-500 hover:text-gray-200",
+        ].join(" ")}
+      >
+        <span>{label}</span>
+        <span aria-hidden="true" className="text-[10px]">
+          {icon}
+        </span>
+      </button>
+    </th>
+  );
+});
 
 // ── InvoiceTable ──────────────────────────────────────────────────────────────
 
@@ -233,13 +277,15 @@ export default function InvoiceTable({
     };
   }, [dropdownOpen]);
 
-  const toggleCol = (col: ColumnKey) => {
+  const toggleCol = useCallback((col: ColumnKey) => {
     setColVisible(prev => {
       const next = { ...prev, [col]: !prev[col] };
       try { localStorage.setItem("invoiceTableColumns", JSON.stringify(next)); } catch {}
       return next;
     });
-  };
+  }, []);
+
+  const toggleDropdown = useCallback(() => setDropdownOpen((o) => !o), []);
 
   const sort = externalSort ?? internalSort;
 
@@ -258,7 +304,7 @@ export default function InvoiceTable({
     [sort, externalOnSort],
   );
 
-  const now = Math.floor(Date.now() / 1000);
+  const now = useMemo(() => Math.floor(Date.now() / 1000), []);
 
   const filtered = useMemo(
     () =>
@@ -269,6 +315,38 @@ export default function InvoiceTable({
   );
 
   const sorted = useMemo(() => sortInvoices(filtered, sort), [filtered, sort]);
+
+  // Precompute per-row derived values once per data/sort change so the render
+  // pass below does not recompute totals, statuses, or deadlines on every render.
+  const rows = useMemo(
+    () =>
+      sorted.map((inv) => {
+        const total = totalAmount(inv);
+        const displayStatus = getInvoiceDisplayStatus(inv, now);
+        const deadline = deadlineRelative(inv.deadline);
+        const displayNum = displayNumbers[inv.id] ?? inv.id;
+        const tags = tagsByInvoice[inv.id] ?? [];
+        const daysOverdue = getDaysOverdue(inv.deadline);
+        const agingBucket = getAgingBucket(daysOverdue) as AgingBucketKey;
+        return {
+          inv,
+          total,
+          displayStatus,
+          dlText: deadline.text,
+          dlUrgent: deadline.urgent,
+          displayNum,
+          tags,
+          daysOverdue,
+          agingBucket,
+        };
+      }),
+    [sorted, now, displayNumbers, tagsByInvoice],
+  );
+
+  const columnKeys = useMemo(
+    () => Object.keys(DEFAULT_COLUMNS) as ColumnKey[],
+    [],
+  );
 
   if (invoices.length === 0) {
     return (
@@ -289,7 +367,7 @@ export default function InvoiceTable({
             aria-label="Column settings"
             aria-haspopup="true"
             aria-expanded={dropdownOpen}
-            onClick={() => setDropdownOpen((o) => !o)}
+            onClick={toggleDropdown}
             className="flex items-center justify-center h-8 w-8 rounded-md text-gray-400 hover:text-white hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -301,7 +379,7 @@ export default function InvoiceTable({
               ref={dropdownRef}
               className="absolute right-0 mt-1 z-20 min-w-[160px] rounded-lg border border-gray-700 bg-gray-900 shadow-lg py-1"
             >
-              {(Object.keys(DEFAULT_COLUMNS) as ColumnKey[]).map((col) => (
+              {columnKeys.map((col) => (
                 <label
                   key={col}
                   className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800 cursor-pointer select-none"
@@ -365,13 +443,17 @@ export default function InvoiceTable({
           </thead>
 
           <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
-            {sorted.map((inv) => {
-              const total = totalAmount(inv);
-              const displayStatus = getInvoiceDisplayStatus(inv, now);
-              const { text: dlText, urgent: dlUrgent } = deadlineRelative(inv.deadline);
-              const displayNum = displayNumbers[inv.id] ?? inv.id;
-              const tags = tagsByInvoice[inv.id] ?? [];
-
+            {rows.map(({
+              inv,
+              total,
+              displayStatus,
+              dlText,
+              dlUrgent,
+              displayNum,
+              tags,
+              daysOverdue,
+              agingBucket,
+            }) => {
               return (
                 <tr
                   key={inv.id}
@@ -451,29 +533,25 @@ export default function InvoiceTable({
                   )}
 
                   {colVisible.aging && (() => {
-                    const days = getDaysOverdue(inv.deadline);
-                    const bucket = getAgingBucket(days) as AgingBucketKey;
+                    const days = daysOverdue;
+                    const bucket = agingBucket;
                     const meta = AGING_BUCKETS[bucket];
+                    const colorClass = {
+                      green: "bg-green-500/20 text-green-400",
+                      yellow: "bg-yellow-500/20 text-yellow-400",
+                      orange: "bg-orange-500/20 text-orange-400",
+                      red: "bg-red-500/20 text-red-400",
+                      darkred: "bg-red-900/20 text-red-200",
+                    }[meta?.color ?? "gray"] ?? "bg-gray-500/20 text-gray-400";
                     return (
                       <td className="px-4 py-3">
                         <div className="flex flex-col gap-0.5">
-                          {(() => {
-                            const colorClass = {
-                              green: "bg-green-500/20 text-green-400",
-                              yellow: "bg-yellow-500/20 text-yellow-400",
-                              orange: "bg-orange-500/20 text-orange-400",
-                              red: "bg-red-500/20 text-red-400",
-                              darkred: "bg-red-900/20 text-red-200",
-                            }[meta?.color ?? "gray"] ?? "bg-gray-500/20 text-gray-400";
-                            return (
-                              <span
-                                className={`inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${colorClass}`}
-                                aria-label={`Aging bucket: ${meta?.label ?? bucket}`}
-                              >
-                                {meta?.label ?? bucket}
-                              </span>
-                            );
-                          })()}
+                          <span
+                            className={`inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${colorClass}`}
+                            aria-label={`Aging bucket: ${meta?.label ?? bucket}`}
+                          >
+                            {meta?.label ?? bucket}
+                          </span>
                           {days > 0 && (
                             <span className="text-[11px] text-amber-400">{days}d overdue</span>
                           )}
