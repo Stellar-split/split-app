@@ -1,6 +1,7 @@
 "use client";
 
 import type { InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { useVoiceInput } from "../hooks/useVoiceInput";
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -69,21 +70,96 @@ export function TextInput({
   helperText,
   required,
   disabled,
+  value,
+  defaultValue,
+  onChange,
   ...rest
 }: TextInputProps) {
+  const {
+    isSupported,
+    isListening,
+    transcript,
+    error: voiceError,
+    startListening,
+    stopListening,
+    resetTranscript,
+  } = useVoiceInput();
+
+  const isControlled = value !== undefined;
+  const currentValue = isControlled ? String(value) : String(defaultValue ?? "");
+
+  const handleVoiceToggle = () => {
+    if (isListening) {
+      stopListening();
+    } else {
+      resetTranscript();
+      startListening();
+    }
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    onChange?.(e);
+  };
+
+  const combinedError = error ?? voiceError;
+
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
-      <input
-        id={id}
-        type="text"
-        required={required}
-        disabled={disabled}
-        aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
-        aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
-        {...rest}
-      />
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={combinedError}
+      helperText={helperText}
+      required={required}
+    >
+      <div className="flex items-center gap-2">
+        <input
+          id={id}
+          type="text"
+          required={required}
+          disabled={disabled}
+          value={isControlled ? value : undefined}
+          defaultValue={isControlled ? undefined : defaultValue}
+          onChange={handleChange}
+          aria-required={required}
+          aria-describedby={
+            combinedError ? `${id}-error` : helperText ? `${id}-helper` : undefined
+          }
+          aria-invalid={!!combinedError}
+          className={`${inputBase} ${borderClass(combinedError)}`}
+          {...rest}
+        />
+        {isSupported && (
+          <button
+            type="button"
+            onClick={handleVoiceToggle}
+            disabled={disabled}
+            aria-label={isListening ? "Stop voice input" : "Start voice input"}
+            aria-pressed={isListening}
+            title={isListening ? "Stop voice input" : "Start voice input"}
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 ${
+              isListening
+                ? "border-red-500 bg-red-600 text-white animate-pulse"
+                : "border-gray-600 bg-gray-800 text-gray-300 hover:border-gray-500"
+            }`}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="h-5 w-5"
+              aria-hidden="true"
+            >
+              <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z" />
+              <path d="M19 11a1 1 0 1 0-2 0 5 5 0 0 1-10 0 1 1 0 1 0-2 0 7 7 0 0 0 6 6.92V20H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-2.08A7 7 0 0 0 19 11Z" />
+            </svg>
+          </button>
+        )}
+      </div>
+      {isListening && (
+        <p className="text-xs text-indigo-400" role="status">
+          Listening…{transcript ? ` ${transcript}` : ""}
+        </p>
+      )}
     </FieldWrapper>
   );
 }

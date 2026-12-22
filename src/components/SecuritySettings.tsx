@@ -1,11 +1,20 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  authenticateWithBiometrics,
+  disableBiometrics,
+  enableBiometrics,
+  getBiometricAvailability,
+  type BiometricAvailability,
+} from '../lib/biometricAuth';
 
 export interface SecuritySettingsProps {
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void> | void;
   onToggle2FA?: (enabled: boolean) => Promise<void> | void;
   onRevokeSession?: (sessionId: string) => Promise<void> | void;
   onRemoveDevice?: (deviceId: string) => Promise<void> | void;
+  onToggleBiometrics?: (enabled: boolean) => Promise<void> | void;
   initialTwoFactorEnabled?: boolean;
+  initialBiometricsEnabled?: boolean;
   initialSessions?: SessionInfo[];
   initialDevices?: DeviceInfo[];
 }
@@ -34,7 +43,9 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({
   onToggle2FA,
   onRevokeSession,
   onRemoveDevice,
+  onToggleBiometrics,
   initialTwoFactorEnabled = false,
+  initialBiometricsEnabled = false,
   initialSessions = DEFAULT_SESSIONS,
   initialDevices = DEFAULT_DEVICES,
 }) => {
@@ -49,6 +60,75 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({
 
   const [sessions, setSessions] = useState<SessionInfo[]>(initialSessions);
   const [devices, setDevices] = useState<DeviceInfo[]>(initialDevices);
+
+  const [biometricsEnabled, setBiometricsEnabled] = useState(initialBiometricsEnabled);
+  const [biometricAvailability, setBiometricAvailability] = useState<BiometricAvailability | null>(null);
+  const [biometricError, setBiometricError] = useState<string | null>(null);
+  const [biometricStatus, setBiometricStatus] = useState<string | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const availability = await getBiometricAvailability();
+        if (!cancelled) {
+          setBiometricAvailability(availability);
+        }
+      } catch {
+        if (!cancelled) {
+          setBiometricAvailability({
+            available: false,
+            fingerprint: false,
+            face: false,
+            reason: 'Unable to determine biometric support on this device.',
+          });
+        }
+      }
+    };
+    void check();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleToggleBiometrics = useCallback(async () => {
+    setBiometricError(null);
+    setBiometricStatus(null);
+
+    if (!biometricAvailability?.available) {
+      setBiometricError(
+        biometricAvailability?.reason ?? 'Biometric authentication is not available on this device.',
+      );
+      return;
+    }
+
+    const next = !biometricsEnabled;
+    setBiometricBusy(true);
+    try {
+      if (next) {
+        const result = await authenticateWithBiometrics();
+        if (!result.success) {
+          setBiometricError(result.error ?? 'Biometric verification failed.');
+          return;
+        }
+        await enableBiometrics();
+      } else {
+        await disableBiometrics();
+      }
+      await onToggleBiometrics?.(next);
+      setBiometricsEnabled(next);
+      setBiometricStatus(
+        next ? 'Biometric unlock enabled.' : 'Biometric unlock disabled.',
+      );
+    } catch (err) {
+      setBiometricError(
+        err instanceof Error ? err.message : 'Failed to update biometric authentication.',
+      );
+    } finally {
+      setBiometricBusy(false);
+    }
+  }, [biometricAvailability, biometricsEnabled, onToggleBiometrics]);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -156,6 +236,42 @@ export const SecuritySettings: React.FC<SecuritySettingsProps> = ({
         <button type="button" onClick={handleToggle2FA}>
           {twoFactorEnabled ? 'Disable 2FA' : 'Enable 2FA'}
         </button>
+      </section>
+
+      <section aria-labelledby="biometric-heading">
+        <h2 id="biometric-heading">Biometric authentication</h2>
+        {biometricAvailability === null ? (
+          <p>Checking biometric support…</p>
+        ) : biometricAvailability.available ? (
+          <>
+            <p>
+              Biometric unlock is currently{' '}
+              <strong>{biometricsEnabled ? 'enabled' : 'disabled'}</strong>.
+            </p>
+            <ul>
+              <li>Fingerprint: {biometricAvailability.fingerprint ? 'available' : 'unavailable'}</li>
+              <li>Face recognition: {biometricAvailability.face ? 'available' : 'unavailable'}</li>
+            </ul>
+          </>
+        ) : (
+          <p>
+            Biometric authentication is not available on this device.
+            {biometricAvailability.reason ? ` ${biometricAvailability.reason}` : ''}
+          </p>
+        )}
+        {biometricError && <p role="alert">{biometricError}</p>}
+        {biometricStatus && <p role="status">{biometricStatus}</p>}
+        <button
+          type="button"
+          onClick={handleToggleBiometrics}
+          disabled={biometricBusy || !biometricAvailability?.available}
+        >
+          {biometricsEnabled ? 'Disable biometric unlock' : 'Enable biometric unlock'}
+        </button>
+        <p>
+          If biometric verification is unavailable, you can still sign in using your password or
+          device PIN as a fallback.
+        </p>
       </section>
 
       <section aria-labelledby="sessions-heading">

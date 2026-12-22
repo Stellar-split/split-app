@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import Script from "next/script";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { AccessibilityProvider } from "@/contexts/AccessibilityContext";
@@ -27,6 +28,7 @@ import WalletSecurityCenter from "@/components/security/WalletSecurityCenter";
 import { getNonce } from "@/lib/csp";
 import TransitionProvider from "@/components/layout/TransitionProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
+import Sidebar from "@/components/Sidebar";
 
 const themeBootstrap = `
 (function () {
@@ -74,15 +76,15 @@ export const metadata: Metadata = {
     process.env.NEXT_PUBLIC_APP_URL ??
       (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://stellarsplit-dapp.vercel.app")
   ),
-  manifest: "/manifest.json",
+  manifest: getCdnAssetUrl("/manifest.json"),
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
     title: "StellarSplit",
   },
   icons: {
-    icon: "/icons/icon-192.png",
-    apple: "/icons/icon-192.png",
+    icon: getCdnAssetUrl("/icons/icon-192.png"),
+    apple: getCdnAssetUrl("/icons/icon-192.png"),
   },
   openGraph: {
     title: "StellarSplit &mdash; Split invoices on-chain",
@@ -90,7 +92,7 @@ export const metadata: Metadata = {
       "Create on-chain invoices on Stellar where multiple payers each owe a share. USDC auto-routes to recipients when fully funded.",
     url: "/",
     siteName: "StellarSplit",
-    images: [`/icons/icon-192.png`],
+    images: [getCdnAssetUrl("/icons/icon-192.png")],
     type: "website",
   },
   twitter: {
@@ -98,7 +100,7 @@ export const metadata: Metadata = {
     title: "StellarSplit &mdash; Split invoices on-chain",
     description:
       "Create on-chain invoices on Stellar where multiple payers each owe a share. USEA auto-routes to recipients when fully funded.",
-    images: [`/icons/icon-192.png`],
+    images: [getCdnAssetUrl("/icons/icon-192.png")],
   },
 };
 
@@ -106,6 +108,9 @@ export const viewport: Viewport = {
   themeColor: "#0B1628",
   width: "device-width",
   initialScale: 1,
+  maximumScale: 5,
+  userScalable: true,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -118,12 +123,18 @@ export default function RootLayout({
 
   return (
     // dir="ltr" is set here as scaffold; I18nProvider will update it client-side when RTL locales (ar/he) are added
-    <html lang="en" dir="ltr" suppressHydrationWarning>
+    <html
+      lang="en"
+      dir="ltr"
+      suppressHydrationWarning
+      className={`${inter.variable} ${jetbrainsMono.variable}`}
+    >
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: accessibilityBootstrap }} />
       </head>
       <body suppressHydrationWarning className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white antialiased overflow-x-hidden">
+        <SafeAreaProvider />
         <QueryProvider>
           <ThemeProvider>
             <AccessibilityProvider>
@@ -134,21 +145,26 @@ export default function RootLayout({
                       <UserPreferencesProvider>
                       {!isEmbed && <SkipNavLink />}
                     {!isEmbed && <Navbar />}
+                    {!isEmbed && <Sidebar />}
                     {!isEmbed && <SimulationBanner />}
                     {!isEmbed && <UpgradeBanner />}
-                    <ErrorBoundary>
-                      {isEmbed ? children : <main id="main-content" tabIndex={-1}>{children}</main>}
-                    </ErrorBoundary>
-                    {!isEmbed && (
-                      <footer className="border-t border-gray-200 dark:border-gray-800 mt-16 py-6 px-4 sm:px-6">
-                        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
-                          <p className="text-xs text-gray-500">
-                            © {new Date().getFullYear()} StellarSplit
-                          </p>
-                          <LanguageSwitcher />
-                        </div>
-                      </footer>
-                    )}
+                    <div className={isEmbed ? "" : "flex min-h-screen"}>
+                      <div className="flex-1 min-w-0">
+                        <ErrorBoundary>
+                          {isEmbed ? children : <main id="main-content" tabIndex={-1}>{children}</main>}
+                        </ErrorBoundary>
+                        {!isEmbed && (
+                          <footer className="border-t border-gray-200 dark:border-gray-800 mt-16 py-6 px-4 sm:px-6">
+                            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+                              <p className="text-xs text-gray-500">
+                                © {new Date().getFullYear()} StellarSplit
+                              </p>
+                              <LanguageSwitcher />
+                            </div>
+                          </footer>
+                        )}
+                      </div>
+                    </div>
                     {!isEmbed && <CommandPalette />}
                     {!isEmbed && <OnboardingFlow />}
                     {!isEmbed && <RecipientOnboarding />}
