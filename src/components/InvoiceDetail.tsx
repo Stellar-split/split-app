@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { Invoice } from '../types/invoice';
+import ImageGallery, { GalleryImage } from './ImageGallery';
 
 interface InvoiceDetailProps {
   invoice: Invoice;
+  images?: GalleryImage[];
   onEdit?: (invoice: Invoice) => void;
   onPay?: (invoice: Invoice) => void;
   onVerify?: (invoice: Invoice) => void;
@@ -43,6 +45,7 @@ const formatDate = (date: string | Date | undefined): string => {
 
 const InvoiceDetail: React.FC<InvoiceDetailProps> = ({
   invoice,
+  images,
   onEdit,
   onPay,
   onVerify,
@@ -74,6 +77,24 @@ const InvoiceDetail: React.FC<InvoiceDetailProps> = ({
   const status = (draft.status || invoice.status || 'draft').toString().toLowerCase();
   const statusLabel = STATUS_LABELS[status] || status;
 
+  const invoiceWithImages = draft as Invoice & {
+    logo?: string;
+    logoUrl?: string;
+    branding?: { logo?: string; logoUrl?: string };
+    image?: string;
+    imageUrl?: string;
+    attachments?: Array<{ url?: string; src?: string; name?: string }>;
+  };
+  const logoUrl =
+    invoiceWithImages.logo ||
+    invoiceWithImages.logoUrl ||
+    invoiceWithImages.branding?.logo ||
+    invoiceWithImages.branding?.logoUrl;
+  const imageUrl = invoiceWithImages.image || invoiceWithImages.imageUrl;
+  const attachments = Array.isArray(invoiceWithImages.attachments)
+    ? invoiceWithImages.attachments
+    : [];
+
   return (
     <div className="invoice-detail" data-testid="invoice-detail">
       <div className="invoice-detail__header">
@@ -90,6 +111,51 @@ const InvoiceDetail: React.FC<InvoiceDetailProps> = ({
           {statusLabel}
         </span>
       </div>
+
+      {logoUrl && (
+        <div className="invoice-detail__logo">
+          <OptimizedImage
+            src={logoUrl}
+            alt={`${draft.client || 'Invoice'} logo`}
+            sizes="(max-width: 600px) 120px, 200px"
+            width={200}
+            height={80}
+            loading="lazy"
+            data-testid="invoice-logo"
+          />
+        </div>
+      )}
+
+      {imageUrl && (
+        <div className="invoice-detail__image">
+          <OptimizedImage
+            src={imageUrl}
+            alt={draft.description || `Invoice ${draft.number || draft.id} image`}
+            sizes="(max-width: 600px) 100vw, 600px"
+            loading="lazy"
+            data-testid="invoice-image"
+          />
+        </div>
+      )}
+
+      {attachments.length > 0 && (
+        <div className="invoice-detail__attachments">
+          {attachments.map((attachment, index) => {
+            const src = attachment.url || attachment.src;
+            if (!src) return null;
+            return (
+              <OptimizedImage
+                key={`${src}-${index}`}
+                src={src}
+                alt={attachment.name || `Invoice attachment ${index + 1}`}
+                sizes="(max-width: 600px) 50vw, 240px"
+                loading="lazy"
+                data-testid={`invoice-attachment-${index}`}
+              />
+            );
+          })}
+        </div>
+      )}
 
       <div className="invoice-detail__actions">
         {!isEditing && (
@@ -237,6 +303,12 @@ const InvoiceDetail: React.FC<InvoiceDetailProps> = ({
           )}
         </div>
       </div>
+
+      {images && images.length > 0 && (
+        <div className="invoice-detail__gallery" data-testid="invoice-gallery">
+          <ImageGallery images={images} />
+        </div>
+      )}
     </div>
   );
 };

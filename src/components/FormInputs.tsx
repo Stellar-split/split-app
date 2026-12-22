@@ -1,6 +1,7 @@
 "use client";
 
 import type { InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { useVoiceInput } from "../hooks/useVoiceInput";
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -9,6 +10,12 @@ interface BaseFieldProps {
   error?: string;
   helperText?: string;
   required?: boolean;
+  /** Whether the field has been interacted with (blurred at least once). */
+  touched?: boolean;
+  /** Whether the field value has been modified from its initial value. */
+  dirty?: boolean;
+  /** Whether the current value passes all validation rules. */
+  valid?: boolean;
 }
 
 // ── Shared label / helper / error layout ─────────────────────────────────────
@@ -19,10 +26,15 @@ function FieldWrapper({
   required,
   error,
   helperText,
+  touched,
+  dirty,
+  valid,
   children,
 }: BaseFieldProps & { id: string; children: React.ReactNode }) {
+  const showError = !!error;
+  const showValid = !showError && valid === true && (touched === true || dirty === true);
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1" data-touched={touched} data-dirty={dirty} data-valid={valid}>
       <label
         htmlFor={id}
         className="text-sm font-medium text-gray-800 dark:text-gray-200 dark:text-gray-200"
@@ -35,9 +47,13 @@ function FieldWrapper({
         )}
       </label>
       {children}
-      {error ? (
+      {showError ? (
         <p id={`${id}-error`} className="text-xs text-red-400" role="alert">
           {error}
+        </p>
+      ) : showValid ? (
+        <p id={`${id}-valid`} className="text-xs text-green-400" role="status">
+          Looks good
         </p>
       ) : helperText ? (
         <p id={`${id}-helper`} className="text-xs text-gray-400">
@@ -51,8 +67,28 @@ function FieldWrapper({
 const inputBase =
   "w-full min-h-11 rounded-lg border bg-gray-800 px-4 py-2 text-sm text-gray-100 placeholder-gray-500 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-800 dark:text-gray-100";
 
-const borderClass = (error?: string) =>
-  error ? "border-red-500" : "border-gray-600 hover:border-gray-500";
+const borderClass = (error?: string, valid?: boolean, touched?: boolean, dirty?: boolean) =>
+  error
+    ? "border-red-500"
+    : valid === true && (touched === true || dirty === true)
+      ? "border-green-500"
+      : "border-gray-600 hover:border-gray-500";
+
+const describedBy = (
+  id: string,
+  error?: string,
+  helperText?: string,
+  valid?: boolean,
+  touched?: boolean,
+  dirty?: boolean,
+) =>
+  error
+    ? `${id}-error`
+    : valid === true && (touched === true || dirty === true)
+      ? `${id}-valid`
+      : helperText
+        ? `${id}-helper`
+        : undefined;
 
 // ── TextInput ─────────────────────────────────────────────────────────────────
 
@@ -69,21 +105,96 @@ export function TextInput({
   helperText,
   required,
   disabled,
+  value,
+  defaultValue,
+  onChange,
   ...rest
 }: TextInputProps) {
+  const {
+    isSupported,
+    isListening,
+    transcript,
+    error: voiceError,
+    startListening,
+    stopListening,
+    resetTranscript,
+  } = useVoiceInput();
+
+  const isControlled = value !== undefined;
+  const currentValue = isControlled ? String(value) : String(defaultValue ?? "");
+
+  const handleVoiceToggle = () => {
+    if (isListening) {
+      stopListening();
+    } else {
+      resetTranscript();
+      startListening();
+    }
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    onChange?.(e);
+  };
+
+  const combinedError = error ?? voiceError;
+
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
-      <input
-        id={id}
-        type="text"
-        required={required}
-        disabled={disabled}
-        aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
-        aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
-        {...rest}
-      />
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={combinedError}
+      helperText={helperText}
+      required={required}
+    >
+      <div className="flex items-center gap-2">
+        <input
+          id={id}
+          type="text"
+          required={required}
+          disabled={disabled}
+          value={isControlled ? value : undefined}
+          defaultValue={isControlled ? undefined : defaultValue}
+          onChange={handleChange}
+          aria-required={required}
+          aria-describedby={
+            combinedError ? `${id}-error` : helperText ? `${id}-helper` : undefined
+          }
+          aria-invalid={!!combinedError}
+          className={`${inputBase} ${borderClass(combinedError)}`}
+          {...rest}
+        />
+        {isSupported && (
+          <button
+            type="button"
+            onClick={handleVoiceToggle}
+            disabled={disabled}
+            aria-label={isListening ? "Stop voice input" : "Start voice input"}
+            aria-pressed={isListening}
+            title={isListening ? "Stop voice input" : "Start voice input"}
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 ${
+              isListening
+                ? "border-red-500 bg-red-600 text-white animate-pulse"
+                : "border-gray-600 bg-gray-800 text-gray-300 hover:border-gray-500"
+            }`}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="h-5 w-5"
+              aria-hidden="true"
+            >
+              <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z" />
+              <path d="M19 11a1 1 0 1 0-2 0 5 5 0 0 1-10 0 1 1 0 1 0-2 0 7 7 0 0 0 6 6.92V20H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-2.08A7 7 0 0 0 19 11Z" />
+            </svg>
+          </button>
+        )}
+      </div>
+      {isListening && (
+        <p className="text-xs text-indigo-400" role="status">
+          Listening…{transcript ? ` ${transcript}` : ""}
+        </p>
+      )}
     </FieldWrapper>
   );
 }
@@ -103,19 +214,31 @@ export function NumberInput({
   helperText,
   required,
   disabled,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: NumberInputProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <input
         id={id}
         type="number"
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>
@@ -137,18 +260,30 @@ export function Textarea({
   helperText,
   required,
   disabled,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: TextareaProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <textarea
         id={id}
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} min-h-24 resize-y ${borderClass(error)}`}
+        className={`${inputBase} min-h-24 resize-y ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>
@@ -172,18 +307,30 @@ export function Select({
   required,
   disabled,
   options,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: SelectProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <select
         id={id}
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       >
         {options.map((o) => (
@@ -211,10 +358,22 @@ export function DatePicker({
   helperText,
   required,
   disabled,
+  touched,
+  dirty,
+  valid,
   ...rest
 }: DatePickerProps) {
   return (
-    <FieldWrapper id={id} label={label} error={error} helperText={helperText} required={required}>
+    <FieldWrapper
+      id={id}
+      label={label}
+      error={error}
+      helperText={helperText}
+      required={required}
+      touched={touched}
+      dirty={dirty}
+      valid={valid}
+    >
       <input
         id={id}
         type="date"
@@ -222,9 +381,9 @@ export function DatePicker({
         required={required}
         disabled={disabled}
         aria-required={required}
-        aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
+        aria-describedby={describedBy(id, error, helperText, valid, touched, dirty)}
         aria-invalid={!!error}
-        className={`${inputBase} ${borderClass(error)}`}
+        className={`${inputBase} ${borderClass(error, valid, touched, dirty)}`}
         {...rest}
       />
     </FieldWrapper>

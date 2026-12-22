@@ -30,23 +30,43 @@ export default function InvoiceListSentinel({
   rootMargin = "300px",
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const onVisibleRef = useRef(onVisible);
+  const loadingRef = useRef(loading);
+  const allLoadedRef = useRef(allLoaded);
+
+  // Keep latest props in refs so the observer is not recreated on every render.
+  useEffect(() => {
+    onVisibleRef.current = onVisible;
+  }, [onVisible]);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
+
+  useEffect(() => {
+    allLoadedRef.current = allLoaded;
+  }, [allLoaded]);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
 
+    if (typeof IntersectionObserver === "undefined") return;
+
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
-          onVisible();
-        }
+        const entry = entries[0];
+        if (!entry?.isIntersecting) return;
+        // Guard against duplicate triggers while a page is loading or all pages are loaded.
+        if (loadingRef.current || allLoadedRef.current) return;
+        onVisibleRef.current();
       },
       { rootMargin },
     );
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [onVisible, rootMargin]);
+  }, [rootMargin]);
 
   return (
     <div ref={ref} className="flex items-center justify-center py-6" aria-live="polite">
