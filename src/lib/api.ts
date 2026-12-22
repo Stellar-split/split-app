@@ -43,6 +43,83 @@ function notify(retryAt: number | null) {
 /** Maximum number of retry attempts for rate-limited requests. */
 const MAX_RATE_LIMIT_RETRIES = 3;
 
+/** Options for `apiFetchJson`, extending standard fetch options. */
+export interface ApiFetchJsonOptions extends RequestInit {
+  /** Custom headers merged with any headers already present in `init`. */
+  headers?: HeadersInit;
+  /** Request body; plain objects are serialized as JSON automatically. */
+  body?: BodyInit | Record<string, unknown> | unknown[] | null;
+}
+
+/**
+ * Build a `RequestInit` from caller options, merging custom headers and
+ * serializing plain-object bodies to JSON (setting Content-Type when absent).
+ */
+function buildRequestInit(options?: ApiFetchJsonOptions): RequestInit | undefined {
+  if (!options) return undefined;
+
+  const { headers, body, ...rest } = options;
+  const mergedHeaders = new Headers(headers);
+
+  let finalBody: BodyInit | null | undefined;
+  if (
+    body !== null &&
+    body !== undefined &&
+    typeof body === "object" &&
+    !(body instanceof FormData) &&
+    !(body instanceof Blob) &&
+    !(body instanceof URLSearchParams) &&
+    !(body instanceof ArrayBuffer) &&
+    !ArrayBuffer.isView(body) &&
+    !(body instanceof ReadableStream)
+  ) {
+    finalBody = JSON.stringify(body);
+    if (!mergedHeaders.has("Content-Type")) {
+      mergedHeaders.set("Content-Type", "application/json");
+    }
+  } else {
+    finalBody = body as BodyInit | null | undefined;
+  }
+
+  return {
+    ...rest,
+    headers: mergedHeaders,
+    ...(finalBody !== undefined ? { body: finalBody } : {}),
+  };
+}
+
+/**
+ * Convenience wrapper around `apiFetch` that parses the JSON response body.
+ * Preserves all 429 retry/backoff behavior. Returns `null` for empty bodies
+ * (e.g. 204 No Content). Throws an AppError on non-OK responses.
+ */
+export async function apiFetchJson<T = unknown>(
+  input: RequestInfo | URL,
+  options?: ApiFetchJsonOptions
+): Promise<T> {
+  const response = await apiFetch(input, buildRequestInit(options));
+
+  if (!response.ok) {
+    throw new AppError("HTTP_ERROR", `Request failed with status ${response.status}`, {
+      status: response.status,
+    });
+  }
+
+  if (response.status === 204) return null as T;
+
+  const text = await response.text();
+  if (!text) return null as T;
+
+  try {
+    return JSON.parse(text) as T;
+  } catch (err) {
+    throw new AppError("INVALID_JSON", "Failed to parse response as JSON", {
+      cause: err,
+      status: response.status,
+    });
+  }
+}
+
 /**
  * `apiFetch` is a drop-in replacement for `fetch` that adds transparent
  * 429-retry with exponential backoff and countdown notification.

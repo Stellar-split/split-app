@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { truncateAddress } from "@stellar-split/sdk";
+import { getCollaborationClient } from "../lib/collaborationClient";
 
 interface CursorEntry {
   address: string;
@@ -17,6 +18,8 @@ interface Props {
 const TTL_MS = 10_000;
 const POLL_MS = 2_000;
 const MINIMAP_HEIGHT = 180;
+const CURSOR_THROTTLE_MS = 100;
+=======
 
 const COLOR_PALETTE = [
   "#6366f1",
@@ -41,9 +44,12 @@ export default function CollaborationCursors({ invoiceId, currentAddress }: Prop
   const [others, setOthers] = useState<CursorEntry[]>([]);
   const [pageHeight, setPageHeight] = useState(1);
   const [collapsed, setCollapsed] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const lastSentRef = useRef(0);
 
   useEffect(() => {
     const key = `invoice-cursors-${invoiceId}`;
+    const client = getCollaborationClient(invoiceId);
 
     const updateHeight = () =>
       setPageHeight(document.documentElement.scrollHeight || 1);
@@ -67,22 +73,68 @@ export default function CollaborationCursors({ invoiceId, currentAddress }: Prop
       updateHeight();
     };
 
+    const sendCursor = () => {
+      if (!currentAddress) return;
+      const now = Date.now();
+      if (now - lastSentRef.current < CURSOR_THROTTLE_MS) return;
+      lastSentRef.current = now;
+      client.sendCursor(window.scrollY);
+    };
+
+    const unsubscribeCursors = client.onCursor((entry) => {
+      if (!entry || entry.address === currentAddress) return;
+      setOthers((prev) => {
+        const next = prev.filter((e) => e.address !== entry.address);
+        next.push({
+          address: entry.address,
+          scrollY: entry.scrollY,
+          timestamp: entry.timestamp ?? Date.now(),
+        });
+        return next;
+      });
+    });
+
+    const unsubscribePresence = client.onPresence((presence) => {
+      const active = presence
+        .filter((p) => p.address !== currentAddress)
+        .map((p) => ({
+          address: p.address,
+          scrollY: p.scrollY ?? 0,
+          timestamp: p.timestamp ?? Date.now(),
+        }));
+      setOthers(active);
+    });
+
+    const unsubscribeStatus = client.onStatus((status) => {
+      setConnected(status === "connected");
+    });
+
     updateHeight();
     register();
     poll();
+    client.connect();
+    sendCursor();
 
-    const onScroll = () => { register(); updateHeight(); };
+    const onScroll = () => { register(); sendCursor(); updateHeight(); };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", updateHeight, { passive: true });
 
-    const interval = setInterval(() => { register(); poll(); }, POLL_MS);
+    const interval = setInterval(() => {
+      register();
+      if (!connected) poll();
+      setOthers((prev) => prev.filter((e) => Date.now() - e.timestamp < TTL_MS));
+    }, POLL_MS);
 
     return () => {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", updateHeight);
       clearInterval(interval);
+      unsubscribeCursors();
+      unsubscribePresence();
+      unsubscribeStatus();
+      client.disconnect();
     };
-  }, [invoiceId, currentAddress]);
+  }, [invoiceId, currentAddress, connected]);
 
   if (others.length === 0) return null;
 
@@ -92,8 +144,16 @@ export default function CollaborationCursors({ invoiceId, currentAddress }: Prop
         className="fixed right-2 sm:right-3 top-2 z-40 flex items-center gap-1 rounded-full bg-gray-800 border border-gray-700 px-2 py-0.5 text-xs text-gray-300"
         aria-label={`${others.length} collaborator${others.length === 1 ? "" : "s"} online`}
       >
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+        <span
+          className={`w-1.5 h-1.5 rounded-full ${connected ? "bg-emerald-400" : "bg-amber-400"}`}
+          aria-hidden="true"
+        />
         {others.length} online
+        {!connected && (
+          <span className="text-amber-400" title="Reconnecting to collaboration server">
+            reconnecting…
+          </span>
+        )}
       </div>
       <div
         className="fixed right-2 sm:right-3 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-1.5"

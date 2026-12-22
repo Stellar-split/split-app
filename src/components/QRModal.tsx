@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import FocusTrap from "./FocusTrap";
 import { QRCodeCanvas } from "qrcode.react";
 import { isWalletConnected } from "@/lib/freighter";
+import { ARManager, type ARDetection } from "@/lib/augmentedReality";
 
 export type WalletConnectStatus =
   | "idle"
@@ -152,9 +153,71 @@ export default function QRModal({
   onRetry,
   onConnected,
   pollingInterval = 2000,
+  enableAR = false,
+  onARDetected,
 }: QRModalProps) {
   const firedRef = useRef(false);
   const callbacksRef = useRef({ onConnected, onClose });
+  const [arActive, setArActive] = useState(false);
+  const [arError, setArError] = useState<string | null>(null);
+  const [arDetections, setArDetections] = useState<ARDetection[]>([]);
+  const arContainerRef = useRef<HTMLDivElement | null>(null);
+  const arManagerRef = useRef<ARManager | null>(null);
+  const onARDetectedRef = useRef(onARDetected);
+
+  useEffect(() => {
+    onARDetectedRef.current = onARDetected;
+  }, [onARDetected]);
+
+  // Tear down the AR session whenever the modal closes or AR is disabled.
+  useEffect(() => {
+    if (!open || !enableAR) {
+      arManagerRef.current?.stop();
+      arManagerRef.current = null;
+      setArActive(false);
+      setArDetections([]);
+      setArError(null);
+    }
+  }, [open, enableAR]);
+
+  // Clean up on unmount.
+  useEffect(() => {
+    return () => {
+      arManagerRef.current?.stop();
+      arManagerRef.current = null;
+    };
+  }, []);
+
+  const startAR = async () => {
+    if (!arContainerRef.current) return;
+    setArError(null);
+    try {
+      const manager = new ARManager({
+        container: arContainerRef.current,
+        onDetections: (detections) => {
+          setArDetections(detections);
+          detections.forEach((d) => onARDetectedRef.current?.(d));
+        },
+      });
+      arManagerRef.current = manager;
+      await manager.start();
+      setArActive(true);
+    } catch (e) {
+      arManagerRef.current?.stop();
+      arManagerRef.current = null;
+      setArActive(false);
+      setArError(
+        e instanceof Error ? e.message : "Unable to access the camera for AR scanning."
+      );
+    }
+  };
+
+  const stopAR = () => {
+    arManagerRef.current?.stop();
+    arManagerRef.current = null;
+    setArActive(false);
+    setArDetections([]);
+  };
 
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);

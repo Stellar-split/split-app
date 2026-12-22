@@ -5,6 +5,10 @@ import { useVoiceInput } from "../hooks/useVoiceInput";
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
+type InputMode = "none" | "text" | "decimal" | "numeric" | "tel" | "search" | "email" | "url";
+
+type EnterKeyHint = "enter" | "done" | "go" | "next" | "previous" | "search" | "send";
+
 interface BaseFieldProps {
   label: string;
   error?: string;
@@ -94,8 +98,11 @@ const describedBy = (
 
 export interface TextInputProps
   extends BaseFieldProps,
+    MobileInputProps,
     Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
   id: string;
+  /** Semantic input type, e.g. "email", "tel", "url", "password", "search". */
+  type?: "text" | "email" | "tel" | "url" | "password" | "search";
 }
 
 export function TextInput({
@@ -197,14 +204,17 @@ export function TextInput({
       )}
     </FieldWrapper>
   );
-}
+});
 
 // ── NumberInput ───────────────────────────────────────────────────────────────
 
 export interface NumberInputProps
   extends BaseFieldProps,
+    MobileInputProps,
     Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
   id: string;
+  /** Use "decimal" for amounts, "numeric" for whole numbers. */
+  inputMode?: "decimal" | "numeric";
 }
 
 export function NumberInput({
@@ -231,8 +241,15 @@ export function NumberInput({
       valid={valid}
     >
       <input
+        ref={setRef}
         id={id}
         type="number"
+        inputMode={inputMode}
+        enterKeyHint={enterKeyHint ?? "done"}
+        autoComplete={autoComplete ?? "off"}
+        autoCapitalize={autoCapitalize ?? mobileDefaults.autoCapitalize}
+        autoCorrect={autoCorrect ?? mobileDefaults.autoCorrect}
+        spellCheck={spellCheck ?? mobileDefaults.spellCheck}
         required={required}
         disabled={disabled}
         aria-required={required}
@@ -243,12 +260,13 @@ export function NumberInput({
       />
     </FieldWrapper>
   );
-}
+});
 
 // ── Textarea ──────────────────────────────────────────────────────────────────
 
 export interface TextareaProps
   extends BaseFieldProps,
+    MobileInputProps,
     Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, never> {
   id: string;
 }
@@ -277,7 +295,14 @@ export function Textarea({
       valid={valid}
     >
       <textarea
+        ref={setRef}
         id={id}
+        inputMode={inputMode ?? "text"}
+        enterKeyHint={enterKeyHint ?? "enter"}
+        autoComplete={autoComplete ?? "off"}
+        autoCapitalize={autoCapitalize ?? "sentences"}
+        autoCorrect={autoCorrect ?? "on"}
+        spellCheck={spellCheck ?? true}
         required={required}
         disabled={disabled}
         aria-required={required}
@@ -288,7 +313,7 @@ export function Textarea({
       />
     </FieldWrapper>
   );
-}
+});
 
 // ── Select ────────────────────────────────────────────────────────────────────
 
@@ -324,6 +349,7 @@ export function Select({
       valid={valid}
     >
       <select
+        ref={setRef}
         id={id}
         required={required}
         disabled={disabled}
@@ -341,12 +367,13 @@ export function Select({
       </select>
     </FieldWrapper>
   );
-}
+});
 
 // ── DatePicker ────────────────────────────────────────────────────────────────
 
 export interface DatePickerProps
   extends BaseFieldProps,
+    Omit<MobileInputProps, "inputMode">,
     Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
   id: string;
 }
@@ -375,9 +402,15 @@ export function DatePicker({
       valid={valid}
     >
       <input
+        ref={setRef}
         id={id}
         type="date"
         role="textbox"
+        enterKeyHint={enterKeyHint ?? "done"}
+        autoComplete={autoComplete ?? "off"}
+        autoCapitalize={autoCapitalize ?? mobileDefaults.autoCapitalize}
+        autoCorrect={autoCorrect ?? mobileDefaults.autoCorrect}
+        spellCheck={spellCheck ?? mobileDefaults.spellCheck}
         required={required}
         disabled={disabled}
         aria-required={required}
@@ -388,7 +421,7 @@ export function DatePicker({
       />
     </FieldWrapper>
   );
-}
+});
 
 // ── Toggle ────────────────────────────────────────────────────────────────────
 
@@ -465,16 +498,29 @@ export interface CheckboxProps extends BaseFieldProps {
   onChange: (checked: boolean) => void;
 }
 
-export function Checkbox({
-  id,
-  label,
-  error,
-  helperText,
-  required,
-  disabled,
-  checked,
-  onChange,
-}: CheckboxProps) {
+export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Checkbox(
+  {
+    id,
+    label,
+    error,
+    helperText,
+    required,
+    disabled,
+    focusOnError = true,
+    checked,
+    onChange,
+  },
+  forwardedRef,
+) {
+  const innerRef = useRef<HTMLInputElement | null>(null);
+  useFocusOnError(innerRef, error, focusOnError);
+
+  const setRef = (node: HTMLInputElement | null) => {
+    innerRef.current = node;
+    if (typeof forwardedRef === "function") forwardedRef(node);
+    else if (forwardedRef) forwardedRef.current = node;
+  };
+
   return (
     <div className="flex flex-col gap-1">
       <label
@@ -482,6 +528,7 @@ export function Checkbox({
         className="inline-flex items-center gap-2 cursor-pointer select-none"
       >
         <input
+          ref={setRef}
           id={id}
           type="checkbox"
           checked={checked}
@@ -513,4 +560,4 @@ export function Checkbox({
       ) : null}
     </div>
   );
-}
+});

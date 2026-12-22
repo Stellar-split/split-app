@@ -37,8 +37,11 @@ function Avatar({ presence, isCurrentUser }: AvatarProps) {
           bg-gradient-to-br from-indigo-400 to-purple-600 text-white
           ring-2 ${sectionColors[presence.focusedSection]}
           ${isCurrentUser ? 'ring-offset-2' : ''}
+          ${presence.status === 'offline' ? 'opacity-50 grayscale' : ''}
           cursor-help transition-transform hover:scale-110
         `}
+        data-status={presence.status ?? 'online'}
+        data-section={presence.focusedSection}
         onMouseEnter={() => setShowTooltip(true)}
         onMouseLeave={() => setShowTooltip(false)}
       >
@@ -69,7 +72,9 @@ function Avatar({ presence, isCurrentUser }: AvatarProps) {
         >
           <div>{presence.displayName}</div>
           <div className="text-gray-300 text-xs">
-            viewing {sectionLabels[presence.focusedSection]}
+            {presence.status === 'offline'
+              ? 'offline'
+              : `viewing ${sectionLabels[presence.focusedSection]}`}
           </div>
           <div className="absolute top-full left-1/2 transform -translate-x-1/2 -mt-1">
             <div className="border-4 border-transparent border-t-gray-900" />
@@ -83,22 +88,61 @@ function Avatar({ presence, isCurrentUser }: AvatarProps) {
 interface PresenceBarProps {
   presenceRoster: CoCreatorPresence[];
   currentUserId: string;
+  isLoading?: boolean;
 }
 
-export default function PresenceBar({ presenceRoster, currentUserId }: PresenceBarProps) {
+export default function PresenceBar({
+  presenceRoster,
+  currentUserId,
+  isLoading = false,
+}: PresenceBarProps) {
   const [showOverflowTooltip, setShowOverflowTooltip] = useState(false);
 
+  if (isLoading) {
+    return (
+      <div
+        className="flex items-center gap-2 px-4 py-3 bg-blue-50 border-b border-blue-200 rounded-lg"
+        aria-busy="true"
+        aria-label="Loading presence"
+      >
+        <span className="text-xs font-medium text-gray-600">Active now:</span>
+        <div className="flex items-center -space-x-3">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="w-10 h-10 rounded-full bg-gray-200 animate-pulse ring-2 ring-gray-300"
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const onlineRoster = presenceRoster.filter((p) => p.status !== 'offline');
+  const offlineRoster = presenceRoster.filter((p) => p.status === 'offline');
+
   if (presenceRoster.length === 0) {
-    return null;
+    return (
+      <div className="flex items-center gap-2 px-4 py-3 bg-blue-50 border-b border-blue-200 rounded-lg">
+        <span className="text-xs font-medium text-gray-600">Active now:</span>
+        <span className="text-xs text-gray-500">No one else is here yet</span>
+      </div>
+    );
   }
 
   const visibleCount = 5; // Show up to 5 avatars before "+N"
-  const displayRoster = presenceRoster.slice(0, visibleCount);
-  const overflowCount = Math.max(0, presenceRoster.length - visibleCount);
+  const displayRoster = onlineRoster.slice(0, visibleCount);
+  const overflowCount = Math.max(0, onlineRoster.length - visibleCount);
 
   return (
     <div className="flex items-center gap-2 px-4 py-3 bg-blue-50 border-b border-blue-200 rounded-lg">
-      <span className="text-xs font-medium text-gray-600">Active now:</span>
+      <span className="text-xs font-medium text-gray-600">
+        Active now{onlineRoster.length > 0 ? ` (${onlineRoster.length})` : ''}:
+      </span>
+
+      {onlineRoster.length === 0 && (
+        <span className="text-xs text-gray-500">No one else is here yet</span>
+      )}
 
       <div className="flex items-center -space-x-3">
         {displayRoster.map((presence) => (
@@ -134,7 +178,7 @@ export default function PresenceBar({ presenceRoster, currentUserId }: PresenceB
                 "
               >
                 <div className="font-semibold mb-1">Also present:</div>
-                {presenceRoster.slice(visibleCount).map((presence) => (
+                {onlineRoster.slice(visibleCount).map((presence) => (
                   <div key={presence.userId} className="text-gray-300">
                     {presence.displayName} • {sectionLabels[presence.focusedSection]}
                   </div>
@@ -147,6 +191,12 @@ export default function PresenceBar({ presenceRoster, currentUserId }: PresenceB
           </div>
         )}
       </div>
+
+      {offlineRoster.length > 0 && (
+        <span className="ml-2 text-xs text-gray-500">
+          {offlineRoster.length} offline
+        </span>
+      )}
     </div>
   );
 }

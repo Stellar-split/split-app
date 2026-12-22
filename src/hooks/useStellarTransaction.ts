@@ -1,11 +1,16 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { signTransaction, NETWORK_PASSPHRASE } from "@/lib/freighter";
 import { signWithLedger, isLedgerError } from "@/lib/ledger";
 import { classifyError } from "@/lib/errors";
 import { useToast } from "@/contexts/ToastContext";
 import { useWalletContext } from "@/contexts/WalletContext";
+import {
+  createBlockchainClient,
+  type BlockchainClient,
+  type ContractCallParams,
+} from "@/lib/blockchain";
 
 const HORIZON_URL =
   process.env.NEXT_PUBLIC_HORIZON_URL ??
@@ -28,6 +33,15 @@ export interface SubmitOptions {
 
 export interface SubmitResult {
   txHash: string;
+}
+
+export interface ContractCallOptions extends SubmitOptions {
+  /** Contract method to invoke. */
+  method: string;
+  /** Arguments passed to the contract method. */
+  args?: unknown[];
+  /** Optional source account override; defaults to the connected wallet. */
+  source?: string;
 }
 
 /**
@@ -67,6 +81,23 @@ export function useStellarTransaction() {
   // Guards against a double-submit from an impatient second click.
   const inFlight = useRef(false);
 
+  const client: BlockchainClient = useMemo(
+    () => createBlockchainClient({ horizonUrl: HORIZON_URL, networkPassphrase: NETWORK_PASSPHRASE }),
+    []
+  );
+
+  const sign = useCallback(
+    async (unsignedXdr: string): Promise<string> => {
+      if (walletType === "ledger") {
+        // signWithLedger displays the transaction on the device and waits
+        // for the user to confirm before returning the signed envelope.
+        return signWithLedger(unsignedXdr, NETWORK_PASSPHRASE);
+      }
+      return signTransaction(unsignedXdr);
+    },
+    [walletType]
+  );
+
   const submit = useCallback(
     async (unsignedXdr: string, options: SubmitOptions = {}): Promise<SubmitResult> => {
       if (inFlight.current) {
@@ -79,13 +110,7 @@ export function useStellarTransaction() {
       try {
         let signedXdr: string;
         try {
-          if (walletType === "ledger") {
-            // signWithLedger displays the transaction on the device and waits
-            // for the user to confirm before returning the signed envelope.
-            signedXdr = await signWithLedger(unsignedXdr, NETWORK_PASSPHRASE);
-          } else {
-            signedXdr = await signTransaction(unsignedXdr);
-          }
+          signedXdr = await sign(unsignedXdr);
         } catch (err) {
           if (isUserRejection(err) || isLedgerRejection(err)) {
             toast.error("Transaction rejected in your wallet.");
@@ -103,14 +128,11 @@ export function useStellarTransaction() {
 
         setStatus("pending");
 
-        const { Horizon, TransactionBuilder } = await import("@stellar/stellar-sdk");
-        const server = new Horizon.Server(HORIZON_URL);
-        const tx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
-
-        const submitted = await server.submitTransaction(tx);
-        const hash = submitted.hash;
-
-        const confirmed = await pollForConfirmation(server, hash);
+        const hash = await client.submitTransaction(signedXdr);
+        const confirmed = await client.waitForConfirmation(hash, {
+          intervalMs: POLL_INTERVAL_MS,
+          timeoutMs: POLL_TIMEOUT_MS,
+        });
         if (!confirmed) {
           throw new Error("Transaction did not confirm before timing out.");
         }
@@ -131,7 +153,30 @@ export function useStellarTransaction() {
         inFlight.current = false;
       }
     },
-    [toast, walletType]
+    [client, sign, toast]
+  );
+
+  const callContract = useCallback(
+    async (contractId: string, options: ContractCallOptions): Promise<SubmitResult> => {
+      const source = options.source ?? address;
+      if (!source) {
+        const err = new Error("Wallet not connected. Please connect a wallet first.");
+        toast.error(options.errorMessage ?? err.message);
+        setStatus("error");
+        throw err;
+      }
+
+      const params: ContractCallParams = {
+        contractId,
+        method: options.method,
+        args: options.args ?? [],
+        source,
+      };
+
+      const unsignedXdr = await client.buildContractCall(params);
+      return submit(unsignedXdr, options);
+    },
+    [address, client, submit, toast]
   );
 
   const reset = useCallback(() => {
@@ -139,38 +184,15 @@ export function useStellarTransaction() {
     setTxHash(null);
   }, []);
 
-  return { submit, reset, status, txHash, isSubmitting: status === "signing" || status === "pending" };
-}
-
-/**
- * Poll Horizon until the transaction appears as successful.
- *
- * Horizon 404s until the transaction is included in a ledger, so a miss is not
- * an error — only an explicit `successful: false` or the timeout is.
- */
-async function pollForConfirmation(
-  server: { transactions: () => { transaction: (hash: string) => { call: () => Promise<{ successful?: boolean }> } } },
-  hash: string
-): Promise<boolean> {
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-
-  while (Date.now() < deadline) {
-    try {
-      const record = await server.transactions().transaction(hash).call();
-      if (record.successful === false) {
-        throw new Error("Transaction failed on-chain.");
-      }
-      if (record.successful) return true;
-    } catch (err) {
-      if (err instanceof Error && err.message === "Transaction failed on-chain.") {
-        throw err;
-      }
-      // Not yet visible on Horizon — keep polling.
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-
-  return false;
+  return {
+    submit,
+    callContract,
+    reset,
+    status,
+    txHash,
+    client,
+    isSubmitting: status === "signing" || status === "pending",
+  };
 }
 
 /** Turn a Horizon or SDK error into something a user can act on. */

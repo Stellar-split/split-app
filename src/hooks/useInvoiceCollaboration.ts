@@ -69,39 +69,49 @@ export function useInvoiceCollaboration({
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [focusedField, setFocusedFieldState] = useState<string | null>(null);
 
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptRef = useRef(0);
   const mountedRef = useRef(true);
   const hasWriteRef = useRef(hasWritePermission);
+  const isConnectedRef = useRef(false);
 
   hasWriteRef.current = hasWritePermission;
+  isConnectedRef.current = isConnected;
+
+  const sendMessage = useCallback((payload: Record<string, unknown>) => {
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    try {
+      socket.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
 
   const setFocusedField = useCallback((field: string | null) => {
     setFocusedFieldState(field);
     if (field && currentAddress) {
-      fetch(`/api/collab/${invoiceId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address: currentAddress, field }),
-      }).catch(() => {});
+      sendMessage({ type: "cursor", address: currentAddress, field });
     }
-  }, [invoiceId, currentAddress]);
+  }, [currentAddress, sendMessage]);
 
   const emitFieldBlur = useCallback(() => {
     if (!currentAddress) return;
     setFocusedFieldState(null);
-    fetch(`/api/collab/${invoiceId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ address: currentAddress, field: "" }),
-    }).catch(() => {});
-  }, [invoiceId, currentAddress]);
+    sendMessage({ type: "cursor", address: currentAddress, field: "" });
+  }, [currentAddress, sendMessage]);
 
   const connect = useCallback(() => {
     if (!currentAddress) return;
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
+    if (socketRef.current) {
+      socketRef.current.onopen = null;
+      socketRef.current.onmessage = null;
+      socketRef.current.onerror = null;
+      socketRef.current.onclose = null;
+      socketRef.current.close();
+      socketRef.current = null;
     }
 
     if (!hasWriteRef.current) {
@@ -110,23 +120,39 @@ export function useInvoiceCollaboration({
       return;
     }
 
-    const es = new EventSource(`/api/collab/${invoiceId}`);
-    eventSourceRef.current = es;
+    const protocol =
+      typeof window !== "undefined" && window.location.protocol === "https:"
+        ? "wss:"
+        : "ws:";
+    const host =
+      typeof window !== "undefined" && window.location.host
+        ? window.location.host
+        : "localhost";
+    const url = `${protocol}//${host}/api/collab/${invoiceId}?address=${encodeURIComponent(
+      currentAddress
+    )}`;
 
-    es.onopen = () => {
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(url);
+    } catch (err) {
+      setConnectionError(
+        err instanceof Error ? err.message : "Failed to open collaboration socket"
+      );
+      return;
+    }
+    socketRef.current = socket;
+
+    socket.onopen = () => {
       if (!mountedRef.current) return;
       setIsConnected(true);
       setConnectionError(null);
       reconnectAttemptRef.current = 0;
 
-      fetch(`/api/collab/${invoiceId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address: currentAddress, online: true }),
-      }).catch(() => {});
+      sendMessage({ type: "presence", address: currentAddress, online: true });
     };
 
-    es.onmessage = (event) => {
+    socket.onmessage = (event) => {
       if (!mountedRef.current) return;
       try {
         const data = JSON.parse(event.data);
@@ -166,10 +192,16 @@ export function useInvoiceCollaboration({
       } catch {}
     };
 
-    es.onerror = () => {
+    socket.onerror = () => {
       if (!mountedRef.current) return;
-      es.close();
-      eventSourceRef.current = null;
+      setConnectionError("Collaboration connection error");
+    };
+
+    socket.onclose = () => {
+      if (!mountedRef.current) return;
+      if (socketRef.current === socket) {
+        socketRef.current = null;
+      }
       setIsConnected(false);
 
       const delay = Math.min(
@@ -178,25 +210,24 @@ export function useInvoiceCollaboration({
       );
       reconnectAttemptRef.current += 1;
 
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+      }
       reconnectTimeoutRef.current = setTimeout(() => {
         if (mountedRef.current) {
           connect();
         }
       }, delay);
     };
-  }, [invoiceId, currentAddress, onPermissionDenied]);
+  }, [invoiceId, currentAddress, onPermissionDenied, sendMessage]);
 
   useEffect(() => {
     mountedRef.current = true;
     connect();
 
     const presenceInterval = setInterval(() => {
-      if (currentAddress && isConnected) {
-        fetch(`/api/collab/${invoiceId}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ address: currentAddress, online: true }),
-        }).catch(() => {});
+      if (currentAddress && isConnectedRef.current) {
+        sendMessage({ type: "presence", address: currentAddress, online: true });
       }
     }, 15_000);
 
@@ -208,24 +239,31 @@ export function useInvoiceCollaboration({
 
     return () => {
       mountedRef.current = false;
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
       clearInterval(presenceInterval);
       clearInterval(cursorCleanup);
 
-      if (currentAddress) {
-        fetch(`/api/collab/${invoiceId}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ address: currentAddress, online: false }),
-        }).catch(() => {});
+      const socket = socketRef.current;
+      socketRef.current = null;
+      if (socket) {
+        if (currentAddress && socket.readyState === WebSocket.OPEN) {
+          try {
+            socket.send(
+              JSON.stringify({ type: "presence", address: currentAddress, online: false })
+            );
+          } catch {}
+        }
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onerror = null;
+        socket.onclose = null;
+        socket.close();
       }
     };
-  }, [invoiceId, currentAddress, connect, isConnected]);
+  }, [invoiceId, currentAddress, connect, sendMessage]);
 
   return {
     remoteCursors,

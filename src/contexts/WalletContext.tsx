@@ -1,9 +1,17 @@
 "use client";
 
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useWallet, type UseWalletReturn } from "@/hooks/useWallet";
 import { useSep10Auth, type Sep10AuthState } from "@/hooks/useSep10Auth";
 import { useLedger, type UseLedgerReturn } from "@/hooks/useLedger";
+import {
+  createBlockchainClient,
+  type BlockchainClient,
+  type ContractCallParams,
+  type ContractCallResult,
+  type TransactionSubmitParams,
+  type TransactionSubmitResult,
+} from "@/lib/blockchain/client";
 
 export type WalletContextValue = UseWalletReturn & {
   sep10: Sep10AuthState & {
@@ -14,6 +22,12 @@ export type WalletContextValue = UseWalletReturn & {
   derivationPath: UseLedgerReturn["derivationPath"];
   setDerivationPath: UseLedgerReturn["setDerivationPath"];
   connectLedger: UseLedgerReturn["connect"];
+  /** Blockchain client bound to the connected wallet's address, type and network. */
+  blockchainClient: BlockchainClient;
+  /** Invoke a smart contract method using the connected wallet. */
+  callContract: (params: ContractCallParams) => Promise<ContractCallResult>;
+  /** Submit a transaction signed by the connected wallet. */
+  submitTransaction: (params: TransactionSubmitParams) => Promise<TransactionSubmitResult>;
 };
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -30,6 +44,26 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }
   }, [wallet.address, sep10.isAuthenticated, sep10.isAuthenticating, sep10.authenticate]);
 
+  const blockchainClient = useMemo(
+    () =>
+      createBlockchainClient({
+        address: wallet.address,
+        walletType: wallet.walletType,
+        network: wallet.network,
+      }),
+    [wallet.address, wallet.walletType, wallet.network],
+  );
+
+  const callContract = useCallback(
+    (params: ContractCallParams) => blockchainClient.callContract(params),
+    [blockchainClient],
+  );
+
+  const submitTransaction = useCallback(
+    (params: TransactionSubmitParams) => blockchainClient.submitTransaction(params),
+    [blockchainClient],
+  );
+
   const value: WalletContextValue = {
     ...wallet,
     sep10,
@@ -37,6 +71,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     derivationPath: ledger.derivationPath,
     setDerivationPath: ledger.setDerivationPath,
     connectLedger: ledger.connect,
+    blockchainClient,
+    callContract,
+    submitTransaction,
   };
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

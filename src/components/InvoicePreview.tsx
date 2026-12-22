@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Invoice } from '../types/invoice';
 import OptimizedImage from './OptimizedImage';
 
@@ -28,8 +28,16 @@ const escapeHtml = (value: string): string =>
 
 const InvoicePreview: React.FC<InvoicePreviewProps> = ({ invoice, onClose }) => {
   const previewRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const arManagerRef = useRef<ARManager | null>(null);
+  const arSessionRef = useRef<ARSession | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isARActive, setIsARActive] = useState(false);
+  const [arPermission, setArPermission] = useState<ARPermissionState>('prompt');
+  const [arDetections, setArDetections] = useState<ARDetection[]>([]);
+  const [arError, setArError] = useState<string | null>(null);
 
   const items = invoice.items ?? [];
   const logoUrl = (invoice as Invoice & { logoUrl?: string }).logoUrl;
@@ -139,6 +147,61 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({ invoice, onClose }) => 
     }
   }, [handleDownload]);
 
+  const stopAR = useCallback(() => {
+    const session = arSessionRef.current;
+    if (session) {
+      session.stop();
+      arSessionRef.current = null;
+    }
+    const manager = arManagerRef.current;
+    if (manager) {
+      manager.dispose();
+      arManagerRef.current = null;
+    }
+    setArDetections([]);
+    setIsARActive(false);
+  }, []);
+
+  const handleStartAR = useCallback(async () => {
+    setArError(null);
+    try {
+      const manager = arManagerRef.current ?? new ARManager();
+      arManagerRef.current = manager;
+
+      const permission = await manager.requestCameraPermission();
+      setArPermission(permission);
+      if (permission !== 'granted') {
+        setArError('Camera permission is required for AR preview.');
+        return;
+      }
+
+      const video = videoRef.current;
+      const overlay = overlayRef.current;
+      if (!video || !overlay) {
+        setArError('AR view is not ready.');
+        return;
+      }
+
+      const session = await manager.startSession({
+        video,
+        overlay,
+        onDetections: (detections) => setArDetections(detections),
+        onError: (message) => setArError(message),
+      });
+      arSessionRef.current = session;
+      setIsARActive(true);
+    } catch (err) {
+      setArError('Failed to start AR preview.');
+      stopAR();
+    }
+  }, [stopAR]);
+
+  useEffect(() => {
+    return () => {
+      stopAR();
+    };
+  }, [stopAR]);
+
   return (
     <div className="invoice-preview" data-testid="invoice-preview">
       <div className="invoice-preview__toolbar">
@@ -151,6 +214,15 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({ invoice, onClose }) => 
         <button type="button" onClick={handlePrint} data-testid="print-button">
           Print
         </button>
+        {isARActive ? (
+          <button type="button" onClick={stopAR} data-testid="stop-ar-button">
+            Stop AR
+          </button>
+        ) : (
+          <button type="button" onClick={handleStartAR} data-testid="start-ar-button">
+            AR Preview
+          </button>
+        )}
         {onClose && (
           <button type="button" onClick={onClose} data-testid="close-preview-button">
             Close
@@ -161,6 +233,40 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({ invoice, onClose }) => 
       {error && (
         <div className="invoice-preview__error" role="alert">
           {error}
+        </div>
+      )}
+
+      {arError && (
+        <div className="invoice-preview__ar-error" role="alert" data-testid="ar-error">
+          {arError}
+        </div>
+      )}
+
+      {isARActive && (
+        <div className="invoice-preview__ar" data-testid="ar-view">
+          <video
+            ref={videoRef}
+            className="invoice-preview__ar-video"
+            data-testid="ar-video"
+            playsInline
+            muted
+          />
+          <canvas
+            ref={overlayRef}
+            className="invoice-preview__ar-overlay"
+            data-testid="ar-overlay"
+          />
+          <div className="invoice-preview__ar-detections" data-testid="ar-detections">
+            {arDetections.length === 0 ? (
+              <span>Scanning for invoice objects...</span>
+            ) : (
+              arDetections.map((detection, index) => (
+                <span key={detection.id ?? index} data-testid="ar-detection">
+                  {detection.label}
+                </span>
+              ))
+            )}
+          </div>
         </div>
       )}
 

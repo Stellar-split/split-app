@@ -2,6 +2,13 @@ export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'cancelled'
 
 export type TransactionType = 'send' | 'receive' | 'swap' | 'payment';
 
+export type BlockchainTransactionStatus =
+  | 'pending'
+  | 'submitted'
+  | 'confirmed'
+  | 'failed'
+  | 'cancelled';
+
 export interface Transaction {
   id: string;
   type: TransactionType;
@@ -14,6 +21,33 @@ export interface Transaction {
   timestamp: string;
   memo?: string;
   hash?: string;
+  ledger?: number;
+  error?: string;
+  retryCount?: number;
+  lastRetryAt?: string;
+  blockchainStatus?: BlockchainTransactionStatus;
+}
+
+export interface ContractCall {
+  contractId: string;
+  method: string;
+  args?: unknown[];
+  hash?: string;
+  ledger?: number;
+  status?: BlockchainTransactionStatus;
+  error?: string;
+  retryCount?: number;
+  lastRetryAt?: string;
+}
+
+export interface TransactionSubmission {
+  hash: string;
+  ledger?: number;
+  status: BlockchainTransactionStatus;
+  fee?: number;
+  error?: string;
+  retryCount?: number;
+  lastRetryAt?: string;
 }
 
 export type TransactionSortField = 'timestamp' | 'amount' | 'status' | 'type';

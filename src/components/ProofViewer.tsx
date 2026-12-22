@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { splitClient } from "@/lib/stellar";
 import { formatAmount, truncateAddress } from "@stellar-split/sdk";
 import { getIpfsUrl, isValidCid } from "@/lib/ipfs";
+import { ARManager, type ARDetection, type ARSessionState } from "@/lib/augmentedReality";
 
 interface VerifiedProof {
   payer: string;
@@ -33,6 +34,59 @@ export default function ProofViewer({ invoiceId, mode = "payment" }: Props) {
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
+  const [arActive, setArActive] = useState(false);
+  const [arState, setArState] = useState<ARSessionState>("idle");
+  const [arDetections, setArDetections] = useState<ARDetection[]>([]);
+  const [arError, setArError] = useState<string | null>(null);
+  const arManagerRef = useRef<ARManager | null>(null);
+  const arVideoRef = useRef<HTMLVideoElement | null>(null);
+  const arCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      arManagerRef.current?.stop();
+      arManagerRef.current = null;
+    };
+  }, []);
+
+  const startAR = async () => {
+    setArError(null);
+    try {
+      const manager = arManagerRef.current ?? new ARManager();
+      arManagerRef.current = manager;
+      manager.onStateChange = (state) => setArState(state);
+      manager.onDetections = (detections) => setArDetections(detections);
+      setArActive(true);
+      await manager.start({
+        video: arVideoRef.current,
+        canvas: arCanvasRef.current,
+      });
+    } catch (err) {
+      setArError(err instanceof Error ? err.message : String(err));
+      setArActive(false);
+    }
+  };
+
+  const stopAR = () => {
+    arManagerRef.current?.stop();
+    setArActive(false);
+    setArDetections([]);
+    setArState("idle");
+  };
+
+  const captureAR = async () => {
+    const manager = arManagerRef.current;
+    if (!manager) return;
+    setArError(null);
+    try {
+      const result = await manager.capture();
+      if (result?.detections?.length) {
+        setArDetections(result.detections);
+      }
+    } catch (err) {
+      setArError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const zoomIn = () => setZoom((z) => Math.min(MAX_ZOOM, +(z + ZOOM_STEP).toFixed(2)));
   const zoomOut = () => setZoom((z) => Math.max(MIN_ZOOM, +(z - ZOOM_STEP).toFixed(2)));
@@ -91,6 +145,7 @@ export default function ProofViewer({ invoiceId, mode = "payment" }: Props) {
   };
 
   const resetViewer = () => {
+    stopAR();
     setVerified(null);
     setEvidenceCid(null);
     setProofHash("");
@@ -105,9 +160,66 @@ export default function ProofViewer({ invoiceId, mode = "payment" }: Props) {
 
   return (
     <div className="bg-gray-800 border border-gray-700 rounded-lg p-6">
-      <h3 className="text-lg font-semibold mb-4">
-        {isEvidence ? "View Evidence" : "Verify Payment Proof"}
-      </h3>
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-lg font-semibold">
+          {isEvidence ? "View Evidence" : "Verify Payment Proof"}
+        </h3>
+        <button
+          type="button"
+          onClick={arActive ? stopAR : startAR}
+          className="px-3 py-1.5 rounded-lg border border-gray-700 text-xs font-medium hover:bg-gray-700"
+        >
+          {arActive ? "Exit AR" : "Open AR Camera"}
+        </button>
+      </div>
+
+      {arActive && (
+        <div className="mb-4 space-y-2">
+          <div className="relative h-64 overflow-hidden rounded-lg border border-gray-700 bg-black">
+            <video
+              ref={arVideoRef}
+              className="h-full w-full object-cover"
+              playsInline
+              muted
+              autoPlay
+            />
+            <canvas
+              ref={arCanvasRef}
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            />
+            {arDetections.length > 0 && (
+              <div className="absolute bottom-2 left-2 right-2 rounded bg-black/60 px-2 py-1 text-xs text-gray-200">
+                {arDetections.length} object{arDetections.length === 1 ? "" : "s"} detected
+              </div>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={captureAR}
+              disabled={arState !== "running"}
+              className="flex-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium disabled:opacity-50"
+            >
+              Capture &amp; Detect
+            </button>
+            <button
+              type="button"
+              onClick={stopAR}
+              className="flex-1 px-3 py-1.5 rounded-lg border border-gray-700 text-sm font-medium hover:bg-gray-700"
+            >
+              Stop AR
+            </button>
+          </div>
+          {arState === "requesting" && (
+            <p className="text-xs text-gray-400">Requesting camera access…</p>
+          )}
+          {arError && (
+            <p role="alert" className="text-red-400 text-sm">
+              {arError}
+            </p>
+          )}
+        </div>
+      )}
 
       {!showViewer ? (
         <div className="space-y-4">
