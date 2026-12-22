@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import useSWRInfinite from "swr/infinite";
 import type { Invoice } from "@stellar-split/sdk";
 
@@ -46,7 +47,19 @@ export function useInfiniteInvoices(publicKey: string | null | undefined) {
       revalidateFirstPage: false,
       revalidateOnFocus: false,
       persistSize: true,
+      // Surface errors without automatic retry loops
+      shouldRetryOnError: false,
+      errorRetryCount: 0,
     });
+
+  // Reset pagination when the public key changes so stale pages are dropped
+  const previousKeyRef = useRef<string | null | undefined>(publicKey);
+  useEffect(() => {
+    if (previousKeyRef.current !== publicKey) {
+      previousKeyRef.current = publicKey;
+      void setSize(1);
+    }
+  }, [publicKey, setSize]);
 
   // Flatten all pages into a single array
   const invoices: Invoice[] = data ? data.flatMap((page) => page.invoices) : [];
@@ -55,17 +68,22 @@ export function useInfiniteInvoices(publicKey: string | null | undefined) {
   const lastPage = data ? data[data.length - 1] : null;
   const hasMore = lastPage?.nextCursor != null;
 
+  // True while a subsequent page is being fetched (not the initial load)
+  const isLoadingMore = isValidating && size > 1;
+
   const loadMore = () => {
-    if (!isValidating && hasMore) {
-      setSize((s) => s + 1);
-    }
+    // Guard against duplicate requests and stop when there are no more pages
+    if (!publicKey || error || isLoading || isValidating || !hasMore) return;
+    void setSize((s) => s + 1);
   };
 
   return {
     invoices,
     isLoading,
-    /** True while a page is being fetched (initial or subsequent) */
-    isFetchingMore: isValidating,
+    /** True while a subsequent page is being fetched */
+    isLoadingMore,
+    /** Alias kept for backwards compatibility */
+    isFetchingMore: isLoadingMore,
     hasMore,
     loadMore,
     error,

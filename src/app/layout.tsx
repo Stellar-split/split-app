@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import Script from "next/script";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { AccessibilityProvider } from "@/contexts/AccessibilityContext";
@@ -75,15 +76,15 @@ export const metadata: Metadata = {
     process.env.NEXT_PUBLIC_APP_URL ??
       (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://stellarsplit-dapp.vercel.app")
   ),
-  manifest: "/manifest.json",
+  manifest: getCdnAssetUrl("/manifest.json"),
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
     title: "StellarSplit",
   },
   icons: {
-    icon: "/icons/icon-192.png",
-    apple: "/icons/icon-192.png",
+    icon: getCdnAssetUrl("/icons/icon-192.png"),
+    apple: getCdnAssetUrl("/icons/icon-192.png"),
   },
   openGraph: {
     title: "StellarSplit &mdash; Split invoices on-chain",
@@ -91,7 +92,7 @@ export const metadata: Metadata = {
       "Create on-chain invoices on Stellar where multiple payers each owe a share. USDC auto-routes to recipients when fully funded.",
     url: "/",
     siteName: "StellarSplit",
-    images: [`/icons/icon-192.png`],
+    images: [getCdnAssetUrl("/icons/icon-192.png")],
     type: "website",
   },
   twitter: {
@@ -99,7 +100,7 @@ export const metadata: Metadata = {
     title: "StellarSplit &mdash; Split invoices on-chain",
     description:
       "Create on-chain invoices on Stellar where multiple payers each owe a share. USEA auto-routes to recipients when fully funded.",
-    images: [`/icons/icon-192.png`],
+    images: [getCdnAssetUrl("/icons/icon-192.png")],
   },
 };
 
@@ -122,7 +123,12 @@ export default function RootLayout({
 
   return (
     // dir="ltr" is set here as scaffold; I18nProvider will update it client-side when RTL locales (ar/he) are added
-    <html lang="en" dir="ltr" suppressHydrationWarning>
+    <html
+      lang="en"
+      dir="ltr"
+      suppressHydrationWarning
+      className={`${inter.variable} ${jetbrainsMono.variable}`}
+    >
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: accessibilityBootstrap }} />

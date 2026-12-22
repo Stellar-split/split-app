@@ -47,6 +47,26 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  const isInfiniteScroll = typeof onLoadMore === 'function';
+  const loadMoreInFlightRef = useRef(false);
+
+  const handleLoadMore = useCallback(() => {
+    if (!onLoadMore) return;
+    if (hasMore === false) return;
+    if (loadingMore) return;
+    if (loadMoreInFlightRef.current) return;
+    loadMoreInFlightRef.current = true;
+    try {
+      onLoadMore();
+    } finally {
+      // Release the guard on the next tick so repeated intersection
+      // callbacks within the same render cycle cannot double-fetch.
+      Promise.resolve().then(() => {
+        loadMoreInFlightRef.current = false;
+      });
+    }
+  }, [onLoadMore, hasMore, loadingMore]);
+
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return invoices.filter((invoice) => {
@@ -86,7 +106,9 @@ export const InvoiceListView: React.FC<InvoiceListViewProps> = ({
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const startIndex = (currentPage - 1) * pageSize;
-  const pageItems = sorted.slice(startIndex, startIndex + pageSize);
+  const pageItems = isInfiniteScroll
+    ? sorted
+    : sorted.slice(startIndex, startIndex + pageSize);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
